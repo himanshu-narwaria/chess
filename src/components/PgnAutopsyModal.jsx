@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   AlertTriangle,
@@ -32,7 +32,6 @@ export function PgnAutopsyModal({
   const [result, setResult] = useState(null);
   const [activeBlunderIdx, setActiveBlunderIdx] = useState(0);
 
-  // Interactive "Rewrite History" board state
   const [fen, setFen] = useState(null);
   const [status, setStatus] = useState('playing'); // 'playing' | 'rewinding' | 'rewritten'
   const [feedback, setFeedback] = useState(null);
@@ -40,8 +39,18 @@ export function PgnAutopsyModal({
   const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   const activeBlunder = result?.blunders?.[activeBlunderIdx] || null;
 
+  // Keep all hooks unconditionally before the early null return!
   const xray = useMemo(
     () => (isOpen && xrayEnabled && fen ? computeXRayAnalysis(fen) : null),
     [isOpen, xrayEnabled, fen]
@@ -121,27 +130,26 @@ export function PgnAutopsyModal({
       setStatus('rewritten');
       soundEngine.playCombo(3);
       soundEngine.playVictory();
-      setCallout({ id: Date.now(), text: 'HISTORY REWRITTEN!', tone: 'cyan' });
+      setCallout({ id: Date.now(), text: 'History Rewritten', tone: 'cyan' });
       setFeedback({
         tone: 'good',
-        text: `Clean fix! ${activeBlunder.bestSan} flips the evaluation back in your favor!`,
+        text: `Clean fix! ${activeBlunder.bestSan} flips the evaluation back in your favor.`,
       });
       onAwardXp(80);
       return;
     }
 
-    // Wrong attempt -> rewind cleanly
     const prevFen = fen;
     setFen(chess.fen());
     setStatus('rewinding');
     soundEngine.playDefeat();
     setShakeType('heavy');
-    setTimeout(() => setShakeType(null), 380);
-    setCallout({ id: Date.now(), text: 'STILL VULNERABLE', tone: 'danger' });
+    setTimeout(() => setShakeType(null), 320);
+    setCallout({ id: Date.now(), text: 'Still Vulnerable', tone: 'danger' });
     onLogBlunder(activeBlunder.dnaCategory);
     setFeedback({
       tone: 'danger',
-      text: `${moveObj.san} repeats the slip — look for ${activeBlunder.bestSan} or use Reveal Hint.`,
+      text: `${moveObj.san} repeats the slip — look for ${activeBlunder.bestSan} or use Reveal Fix.`,
     });
 
     setTimeout(() => {
@@ -152,20 +160,26 @@ export function PgnAutopsyModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="glass-panel w-full max-w-5xl rounded-2xl p-4 sm:p-6 border border-cyan-400/35 space-y-4 my-auto max-h-[94vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-[95] bg-[var(--scrim)] backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="liquid-glass w-full max-w-5xl rounded-[28px] p-4 sm:p-6 space-y-4 my-auto max-h-[92vh] overflow-y-auto animate-modal-pop"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/18 border border-rose-400/40 flex items-center justify-center">
-              <FileSearch className="w-5 h-5 text-rose-300" />
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-[var(--danger-tint)] text-[var(--danger-text)] flex items-center justify-center shrink-0">
+              <FileSearch className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-display font-bold text-lg text-white">
-                PGN Autopsy · Turn Lost Games Into Boss Fights
+              <h2 className="font-display font-semibold text-base sm:text-lg text-[var(--text-primary)]">
+                PGN Autopsy · Rewrite Lost Games
               </h2>
-              <p className="text-xs text-slate-400">
-                Paste any PGN or crisis FEN to extract your top 3 evaluation swings and rewrite history.
+              <p className="text-xs text-[var(--text-secondary)]">
+                Paste any PGN or FEN to extract your top 3 evaluation swings into playable drills.
               </p>
             </div>
           </div>
@@ -173,24 +187,23 @@ export function PgnAutopsyModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] rounded-full matte-inset hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer"
             aria-label="Close PGN Autopsy"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Input + Sample Presets */}
+        {/* Input + Rewrite Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 space-y-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-mono-num text-slate-400 mr-1">Samples:</span>
               {SAMPLE_AUTOPSY_PGNS.map((sample) => (
                 <button
                   key={sample.id}
                   type="button"
                   onClick={() => setInputText(sample.pgn)}
-                  className="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-cyan-400/60 text-[11px] font-semibold text-cyan-200 cursor-pointer"
+                  className="min-h-[44px] px-3 rounded-full matte-card hover:border-[var(--accent)] text-xs font-medium text-[var(--accent-text)] cursor-pointer"
                 >
                   {sample.label}
                 </button>
@@ -202,34 +215,33 @@ export function PgnAutopsyModal({
               onChange={(e) => setInputText(e.target.value)}
               rows={5}
               placeholder="Paste PGN moves or a FEN string..."
-              className="w-full rounded-xl bg-slate-950/85 border border-slate-700/80 focus:border-cyan-400 focus:outline-none p-3 text-xs font-mono-num text-slate-200 resize-y"
+              className="w-full rounded-[16px] matte-card focus:border-[var(--accent)] focus:outline-none p-3.5 text-xs font-mono-num text-[var(--text-primary)] resize-y"
             />
 
             <button
               type="button"
               onClick={handleScan}
               disabled={scanning}
-              className="w-full py-2.5 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-60 text-white font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white font-display font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer spring-transition transition-colors"
             >
               <Swords className="w-4 h-4" />
               <span>
                 {scanning
-                  ? `Scanning Ply ${progress.current}/${progress.total || '?'}...`
+                  ? `Scanning Ply ${progress.current}/${progress.total || '?'}…`
                   : 'Scan Game & Extract Top 3 Blunders'}
               </span>
             </button>
 
             {errorMsg && (
-              <div className="rounded-xl bg-rose-950/60 border border-rose-500/50 p-3 text-xs text-rose-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="rounded-[16px] bg-[var(--danger-tint)] border border-[var(--danger-border)] p-3 text-xs text-[var(--text-primary)] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-[var(--danger-text)] shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Top 3 Blunder Boss Cards */}
             {result && result.blunders.length > 0 && (
               <div className="space-y-2 pt-1">
-                <div className="text-[11px] font-mono-num uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-mono-num font-semibold text-[var(--text-secondary)]">
                   Detected Boss Encounters ({result.blunders.length})
                 </div>
                 {result.blunders.map((b, idx) => {
@@ -239,22 +251,22 @@ export function PgnAutopsyModal({
                       key={b.id}
                       type="button"
                       onClick={() => startRewriteFor(b, idx)}
-                      className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`w-full min-h-[44px] p-3.5 rounded-[16px] border text-left spring-transition transition-all cursor-pointer ${
                         selected
-                          ? 'bg-cyan-500/15 border-cyan-400/75'
-                          : 'bg-slate-900/75 border-slate-800 hover:border-slate-600'
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-border)]'
+                          : 'matte-card hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-xs text-white">
+                        <span className="font-display font-semibold text-xs text-[var(--text-primary)]">
                           Boss #{idx + 1} · Move {b.moveNumber} (
-                          {b.turnColor === 'w' ? 'White' : 'Black'} played {b.playedSan}??)
+                          {b.turnColor === 'w' ? 'White' : 'Black'} {b.playedSan}??)
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono-num text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--danger-tint)] text-[var(--danger-text)] font-mono-num text-[11px] font-semibold">
                           -{(b.swingCp / 100).toFixed(1)} swing
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 mt-1 leading-snug">
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">
                         {b.hopeExplanation}
                       </p>
                     </button>
@@ -264,28 +276,28 @@ export function PgnAutopsyModal({
             )}
           </div>
 
-          {/* Right: Interactive Rewrite History Mini-Level */}
+          {/* Right: Interactive Rewrite History Board */}
           <div className="lg:col-span-7 space-y-3">
             {activeBlunder && fen ? (
               <>
-                <div className="rounded-xl bg-slate-900/85 border border-cyan-500/25 p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-mono-num uppercase tracking-wider text-rose-300 font-bold">
-                      Rewrite History · Red Arrow = What Happened ({activeBlunder.playedSan}??)
+                <div className="matte-card rounded-[20px] p-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-mono-num uppercase text-[var(--danger-text)] font-semibold">
+                      Red Arrow = Played ({activeBlunder.playedSan}??)
                     </div>
-                    <p className="text-sm font-medium text-slate-100 mt-0.5">
+                    <p className="text-sm text-[var(--text-primary)] mt-0.5 leading-snug">
                       {activeBlunder.hopeExplanation}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={onToggleXray}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                      className={`min-h-[44px] px-3 rounded-full border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                         xrayEnabled
-                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                          ? 'bg-[var(--accent)] border-transparent text-white'
+                          : 'matte-inset text-[var(--text-primary)]'
                       }`}
                     >
                       <Eye className="w-3.5 h-3.5" /> X-Ray
@@ -293,14 +305,14 @@ export function PgnAutopsyModal({
                     <button
                       type="button"
                       onClick={() => setShowRevealArrow(true)}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-xs font-semibold text-amber-200 flex items-center gap-1 cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-full bg-[var(--warning-tint)] border border-[var(--warning-border)] text-xs font-medium text-[var(--warning-text)] flex items-center gap-1.5 cursor-pointer"
                     >
                       <Lightbulb className="w-3.5 h-3.5" /> Reveal Fix
                     </button>
                     <button
                       type="button"
                       onClick={() => startRewriteFor(activeBlunder, activeBlunderIdx)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1 cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-full matte-inset text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" /> Retry
                     </button>
@@ -325,30 +337,30 @@ export function PgnAutopsyModal({
 
                 {feedback && (
                   <div
-                    className={`rounded-xl p-3 border text-sm font-medium flex items-center gap-2 ${
+                    className={`matte-card rounded-[16px] p-3.5 text-sm flex items-center gap-2.5 ${
                       feedback.tone === 'danger'
-                        ? 'bg-rose-950/60 border-rose-500/50 text-rose-100'
-                        : 'bg-emerald-950/55 border-emerald-500/45 text-emerald-100'
+                        ? 'border-[var(--danger-border)] bg-[var(--danger-tint)]'
+                        : 'border-[var(--success-border)] bg-[var(--success-tint)]'
                     }`}
                   >
                     {feedback.tone === 'danger' ? (
-                      <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                      <ShieldAlert className="w-4 h-4 text-[var(--danger-text)] shrink-0" />
                     ) : (
-                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <Sparkles className="w-4 h-4 text-[var(--success-text)] shrink-0" />
                     )}
-                    <span>{feedback.text}</span>
+                    <span className="text-[var(--text-primary)]">{feedback.text}</span>
                   </div>
                 )}
               </>
             ) : (
-              <div className="h-full min-h-[340px] rounded-2xl border border-dashed border-slate-700/80 bg-slate-900/40 flex flex-col items-center justify-center p-6 text-center space-y-2">
-                <FileSearch className="w-10 h-10 text-slate-500" />
-                <p className="font-display font-bold text-slate-200">
+              <div className="matte-card h-full min-h-[340px] rounded-[24px] flex flex-col items-center justify-center p-6 text-center space-y-2">
+                <FileSearch className="w-10 h-10 text-[var(--text-muted)]" />
+                <p className="font-display font-semibold text-[var(--text-primary)]">
                   Ready for Game Autopsy
                 </p>
-                <p className="text-xs text-slate-400 max-w-sm">
-                  Click a sample game or paste your own PGN / FEN on the left, then hit{' '}
-                  <strong className="text-rose-300">Scan Game</strong> to turn your biggest blunders into playable Boss fights.
+                <p className="text-xs text-[var(--text-secondary)] max-w-sm leading-relaxed">
+                  Select a sample or paste your own PGN / FEN, then tap{' '}
+                  <strong className="text-[var(--accent-text)]">Scan Game</strong> to rewrite your biggest swings.
                 </p>
               </div>
             )}

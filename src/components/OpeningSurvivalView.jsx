@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { OPENING_SYSTEMS } from '../data/phase3Data';
 import { ChessBoard } from './ChessBoard';
+import { FloatingControlPill } from './FloatingControlPill';
+import { InspectorSheet } from './InspectorSheet';
 import { computeXRayAnalysis, translateMoveFeedback } from '../engine/chessAnalytics';
 import { stockfishBridge } from '../engine/stockfishBridge';
 import { soundEngine } from '../utils/soundEngine';
@@ -44,6 +46,7 @@ export function OpeningSurvivalView({
   const [shakeType, setShakeType] = useState(null);
   const [executedBreaks, setExecutedBreaks] = useState([]);
   const [showOverlayGuides, setShowOverlayGuides] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -54,20 +57,37 @@ export function OpeningSurvivalView({
     };
   }, []);
 
-  const resetSystem = (sys = system) => {
-    setFen(sys.startFen);
-    setLastMove(null);
-    setEvalCp(0);
-    setThinking(false);
-    setStatus('playing');
-    setExecutedBreaks([]);
-    setFeedback({ tone: 'neutral', text: sys.planSummary });
-    setCallout(null);
-  };
+  const resetSystem = useCallback(
+    (sys = system) => {
+      setFen(sys.startFen);
+      setLastMove(null);
+      setEvalCp(0);
+      setThinking(false);
+      setStatus('playing');
+      setExecutedBreaks([]);
+      setFeedback({ tone: 'neutral', text: sys.planSummary });
+      setCallout(null);
+    },
+    [system]
+  );
 
   useEffect(() => {
     resetSystem(system);
-  }, [system.id]);
+  }, [system.id, resetSystem]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onUndoOrReset = () => resetSystem(system);
+    const onHint = () => setShowOverlayGuides((v) => !v);
+    window.addEventListener('protocol:undo', onUndoOrReset);
+    window.addEventListener('protocol:reset', onUndoOrReset);
+    window.addEventListener('protocol:hint', onHint);
+    return () => {
+      window.removeEventListener('protocol:undo', onUndoOrReset);
+      window.removeEventListener('protocol:reset', onUndoOrReset);
+      window.removeEventListener('protocol:hint', onHint);
+    };
+  }, [resetSystem, system]);
 
   const chessObj = useMemo(() => new Chess(fen), [fen]);
   const moveNumber = chessObj.moveNumber();
@@ -101,7 +121,6 @@ export function OpeningSurvivalView({
       (t) => t.san.replace(/[+#]/g, '') === cleanSan
     );
 
-    // 1. Punish known amateur opening traps immediately in 1 punchy sentence!
     if (trap) {
       const prevFen = fen;
       setFen(chess.fen());
@@ -109,7 +128,7 @@ export function OpeningSurvivalView({
       setStatus('rewinding');
       soundEngine.playDefeat();
       setShakeType('heavy');
-      setTimeout(() => mountedRef.current && setShakeType(null), 380);
+      setTimeout(() => mountedRef.current && setShakeType(null), 320);
       setCallout({ id: Date.now(), text: 'AMATEUR TRAP!', tone: 'danger' });
       broadcastEngine.announceBlunder(trap.reason);
       onLogBlunder('Structure & Prophylaxis');
@@ -131,7 +150,6 @@ export function OpeningSurvivalView({
     setLastMove({ from: moveObj.from, to: moveObj.to });
     setThinking(true);
 
-    // 2. Evaluate move against Stockfish / JS fallback to catch tactical blunders
     const evalRes = await stockfishBridge.analyze(nextFen, {
       depth: 7,
       movetime: 220,
@@ -150,8 +168,8 @@ export function OpeningSurvivalView({
       setStatus('rewinding');
       soundEngine.playDefeat();
       setShakeType('heavy');
-      setTimeout(() => mountedRef.current && setShakeType(null), 380);
-      setCallout({ id: Date.now(), text: 'TACTICAL SLIP!', tone: 'danger' });
+      setTimeout(() => mountedRef.current && setShakeType(null), 320);
+      setCallout({ id: Date.now(), text: 'Tactical Slip', tone: 'danger' });
 
       const human = translateMoveFeedback({
         fenBefore: prevFen,
@@ -175,7 +193,6 @@ export function OpeningSurvivalView({
       return;
     }
 
-    // Move accepted! Play audio + praise strategic idea
     setEvalCp(evalRes.evalCp ?? evalCp);
     if (chess.isCheck()) {
       soundEngine.playCheck();
@@ -190,10 +207,10 @@ export function OpeningSurvivalView({
     if (isKeyBreak && !executedBreaks.includes(cleanSan)) {
       setExecutedBreaks((prev) => [...prev, cleanSan]);
       soundEngine.playCombo(executedBreaks.length + 1);
-      setCallout({ id: Date.now(), text: `${cleanSan}! KEY PLAN`, tone: 'cyan' });
+      setCallout({ id: Date.now(), text: `${cleanSan} · Key Plan`, tone: 'cyan' });
       const msg =
         system.breakMessages[cleanSan] ||
-        `Strong ${system.name} plan—sticking to your target squares!`;
+        `Strong ${system.name} plan toward your target squares.`;
       setFeedback({ tone: 'good', text: msg });
       broadcastEngine.announceBreakthrough(msg);
       onAwardXp(20);
@@ -202,13 +219,13 @@ export function OpeningSurvivalView({
         tone: 'good',
         text:
           system.breakMessages[cleanSan] ||
-          `${moveObj.san} develops smoothly toward your ${system.targetSquare} target plan!`,
+          `${moveObj.san} develops smoothly toward ${system.targetSquare}.`,
       });
       onAwardXp(10);
     } else {
       setFeedback({
         tone: 'good',
-        text: `${moveObj.san} holds steady—keep aiming toward ${system.pawnBreak.label}.`,
+        text: `${moveObj.san} holds steady — keep aiming for ${system.pawnBreak.label}.`,
       });
     }
 
@@ -220,12 +237,14 @@ export function OpeningSurvivalView({
       },
     }));
 
-    // Check if player survived through Move 10!
-    if (chess.moveNumber() > targetMoveNumber || (system.playerColor === 'b' && chess.moveNumber() >= targetMoveNumber)) {
+    if (
+      chess.moveNumber() > targetMoveNumber ||
+      (system.playerColor === 'b' && chess.moveNumber() >= targetMoveNumber)
+    ) {
       setThinking(false);
       setStatus('survived');
       soundEngine.playVictory();
-      setCallout({ id: Date.now(), text: 'OPENING SURVIVED!', tone: 'cyan' });
+      setCallout({ id: Date.now(), text: 'Opening Survived', tone: 'cyan' });
       broadcastEngine.announceBreakthrough(`${system.name} mastered! Solid setup through move ten!`);
       onAwardXp(100);
       setState((prev) => {
@@ -241,7 +260,6 @@ export function OpeningSurvivalView({
       return;
     }
 
-    // Play realistic opponent reply
     if (evalRes.bestMove && !chess.isGameOver()) {
       const repUci = evalRes.bestMove;
       const repObj = chess.move({
@@ -262,7 +280,7 @@ export function OpeningSurvivalView({
           if (chess.moveNumber() > targetMoveNumber) {
             setStatus('survived');
             soundEngine.playVictory();
-            setCallout({ id: Date.now(), text: 'OPENING SURVIVED!', tone: 'cyan' });
+            setCallout({ id: Date.now(), text: 'Opening Survived', tone: 'cyan' });
             onAwardXp(100);
             setState((prev) => {
               const mastered = prev.openingStats?.masteredSystems || [];
@@ -284,171 +302,153 @@ export function OpeningSurvivalView({
   };
 
   const masteredList = state.openingStats?.masteredSystems || [];
+  const moveProgressPct = Math.min(100, Math.round((Math.min(moveNumber, targetMoveNumber) / targetMoveNumber) * 100));
+
+  const dockItems = [
+    {
+      id: 'reset',
+      label: 'Reset',
+      icon: RotateCcw,
+      title: 'Reset Opening Drill (R or Cmd/Ctrl+Z)',
+      onClick: () => resetSystem(system),
+    },
+    {
+      id: 'guides',
+      label: showOverlayGuides ? 'Guides ON' : 'Guides',
+      icon: Target,
+      active: showOverlayGuides,
+      title: 'Toggle Target Square & Pawn Break Overlays (H)',
+      onClick: () => setShowOverlayGuides((v) => !v),
+    },
+    {
+      id: 'xray',
+      label: xrayEnabled ? 'X-Ray ON' : 'X-Ray',
+      icon: Eye,
+      active: xrayEnabled,
+      title: 'Toggle X-Ray Threats (X)',
+      onClick: onToggleXray,
+    },
+    {
+      id: 'inspector',
+      label: 'Plans & Targets',
+      icon: Compass,
+      active: inspectorOpen,
+      title: 'Inspect Target Squares, Pawn Breaks & Systems',
+      onClick: () => setInspectorOpen(true),
+    },
+  ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left: Playable Opening Board */}
-      <div className="lg:col-span-7 flex flex-col gap-3">
-        <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-500/18 border border-emerald-400/40 text-[11px] font-mono-num font-bold text-emerald-300 flex items-center gap-1">
-                <Compass className="w-3.5 h-3.5" /> OPENING SURVIVAL LAB
-              </span>
-              <span className="text-xs font-mono-num text-cyan-300 font-bold">
+    <div className="max-w-[600px] mx-auto flex flex-col gap-3">
+      {/* Compact Header + 4-System Segmented Switcher */}
+      <div className="matte-card rounded-[24px] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-mono-num">
+              <span className="text-[var(--success-text)] font-semibold">OPENING SURVIVAL</span>
+              <span className="text-[var(--text-muted)]">·</span>
+              <span className="text-[var(--accent-text)] font-semibold">
                 Move {Math.min(moveNumber, targetMoveNumber)}/{targetMoveNumber}
               </span>
             </div>
-            <h2 className="text-lg font-display font-bold text-white mt-0.5">
-              {system.name} · <span className="text-slate-400 text-sm font-normal">{system.sideLabel}</span>
+            <h2 className="font-display font-semibold text-lg text-[var(--text-primary)] truncate mt-0.5">
+              {system.name} · <span className="text-sm font-normal text-[var(--text-secondary)]">{system.sideLabel}</span>
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowOverlayGuides((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                showOverlayGuides
-                  ? 'bg-amber-500/18 border-amber-400/50 text-amber-200'
-                  : 'bg-slate-900/80 border-slate-700 text-slate-300'
-              }`}
-            >
-              <Target className="w-3.5 h-3.5" />
-              <span>Guides {showOverlayGuides ? 'ON' : 'OFF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleXray}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                xrayEnabled
-                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                  : 'bg-slate-900/80 border-slate-700 text-slate-300'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>X-Ray</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => resetSystem(system)}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700 text-xs font-semibold text-slate-300 flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
+          <div className="text-right font-mono-num text-xs text-[var(--text-secondary)] shrink-0">
+            Break: <strong className="text-[var(--text-primary)]">{system.pawnBreak.label}</strong>
           </div>
         </div>
 
-        <div className="w-full max-w-[530px] mx-auto">
-          <ChessBoard
-            fen={fen}
-            orientation={system.playerColor}
-            themeId={boardTheme}
-            interactive={status === 'playing' && !thinking}
-            allowedColor={system.playerColor}
-            lastMove={lastMove}
-            arrows={arrows}
-            pulses={pulses}
-            xray={xray}
-            xrayEnabled={xrayEnabled}
-            shakeType={shakeType}
-            callout={callout}
-            onMoveAttempt={handleMoveAttempt}
+        {/* 4 Core Systems Segmented Pill */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 matte-inset rounded-[16px] p-1">
+          {OPENING_SYSTEMS.map((sys) => {
+            const active = sys.id === system.id;
+            const isMastered = masteredList.includes(sys.id);
+            return (
+              <button
+                key={sys.id}
+                type="button"
+                onClick={() => setSelectedId(sys.id)}
+                className={`min-h-[44px] px-2.5 rounded-[12px] text-xs font-medium flex items-center justify-center gap-1.5 spring-transition transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent)] text-white shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span className="truncate">{sys.name.replace(/\s+(Game|System|Defense)$/i, '')}</span>
+                {isMastered && (
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-[var(--success-text)]'}`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Whisper-thin Move 10 Survival Progress Bar */}
+        <div className="h-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden">
+          <div
+            className="h-full bg-[var(--success)] spring-transition transition-all duration-300"
+            style={{ width: `${moveProgressPct}%` }}
           />
         </div>
       </div>
 
-      {/* Right: 4 Core Systems + Strategic Targets */}
-      <div className="lg:col-span-5 space-y-4">
-        <div className="glass-panel rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display font-bold text-sm text-white">
-              4 Core Systems (Zero Rote Memorization)
-            </h3>
-            <span className="text-[11px] font-mono-num text-emerald-300">
-              {masteredList.length}/4 Mastered
-            </span>
-          </div>
+      {/* Hero Chessboard */}
+      <div className="w-full max-w-[560px] mx-auto">
+        <ChessBoard
+          fen={fen}
+          orientation={system.playerColor}
+          themeId={boardTheme}
+          interactive={status === 'playing' && !thinking}
+          allowedColor={system.playerColor}
+          lastMove={lastMove}
+          arrows={arrows}
+          pulses={pulses}
+          xray={xray}
+          xrayEnabled={xrayEnabled}
+          shakeType={shakeType}
+          callout={callout}
+          onMoveAttempt={handleMoveAttempt}
+        />
+      </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {OPENING_SYSTEMS.map((sys) => {
-              const active = sys.id === system.id;
-              const isMastered = masteredList.includes(sys.id);
-              return (
-                <button
-                  key={sys.id}
-                  type="button"
-                  onClick={() => setSelectedId(sys.id)}
-                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                    active
-                      ? 'bg-cyan-500/18 border-cyan-400 text-white'
-                      : 'bg-slate-900/75 border-slate-800 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-display font-bold text-xs">{sys.name}</span>
-                    {isMastered && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                  </div>
-                  <div className="text-[10px] font-mono-num text-slate-400 mt-0.5">
-                    {sys.sideLabel} · Target {sys.targetSquare}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+      {/* Floating Liquid Glass Control Pill */}
+      <div className="flex justify-center">
+        <FloatingControlPill items={dockItems} />
+      </div>
 
-        {/* Target Square & Pawn Break HUD */}
-        <div className="glass-panel rounded-2xl p-4 space-y-3">
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 p-2.5">
-              <div className="text-[10px] font-mono-num uppercase text-amber-300 font-bold">
-                Target Square
-              </div>
-              <div className="font-display font-bold text-white text-sm mt-0.5">
-                {system.targetZone.join(' & ').toUpperCase()}
-              </div>
-            </div>
-            <div className="rounded-xl bg-cyan-500/10 border border-cyan-400/35 p-2.5">
-              <div className="text-[10px] font-mono-num uppercase text-cyan-300 font-bold">
-                Key Pawn Break
-              </div>
-              <div className="font-display font-bold text-white text-sm mt-0.5">
-                {system.pawnBreak.label}
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={`rounded-xl p-3.5 border text-sm font-medium flex items-start gap-2.5 ${
-              feedback.tone === 'danger'
-                ? 'bg-rose-950/60 border-rose-500/50 text-rose-100'
-                : feedback.tone === 'good'
-                  ? 'bg-emerald-950/55 border-emerald-500/45 text-emerald-100'
-                  : 'bg-slate-900/85 border-slate-700/70 text-slate-100'
-            }`}
-          >
-            {feedback.tone === 'danger' ? (
-              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            ) : (
-              <Sparkles className="w-5 h-5 text-cyan-300 shrink-0 mt-0.5" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-
-          {/* Key Ideas Tracked */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-slate-400 font-mono-num mr-1">Key Plans:</span>
+      {/* Concise Feedback Prompt / Trap Punishment */}
+      <div
+        className={`matte-card rounded-[20px] p-4 text-sm flex items-start gap-2.5 ${
+          feedback.tone === 'danger'
+            ? 'border-[var(--danger-border)] bg-[var(--danger-tint)]'
+            : feedback.tone === 'good'
+              ? 'border-[var(--success-border)] bg-[var(--success-tint)]'
+              : ''
+        }`}
+      >
+        {feedback.tone === 'danger' ? (
+          <ShieldAlert className="w-4 h-4 text-[var(--danger-text)] shrink-0 mt-0.5" />
+        ) : (
+          <Sparkles className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+        )}
+        <div className="flex-1 space-y-2">
+          <p className="text-[var(--text-primary)] leading-snug">{feedback.text}</p>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[var(--text-muted)] font-mono-num mr-1">Key Plans:</span>
             {system.keyBreakSans.map((san) => {
               const hit = executedBreaks.includes(san);
               return (
                 <span
                   key={san}
-                  className={`px-2 py-0.5 rounded-md font-mono-num font-bold border ${
+                  className={`px-2 py-0.5 rounded-full font-mono-num font-medium ${
                     hit
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                      ? 'bg-[var(--success-tint)] text-[var(--success-text)]'
+                      : 'matte-inset text-[var(--text-secondary)]'
                   }`}
                 >
                   {hit ? `✓ ${san}` : san}
@@ -456,23 +456,86 @@ export function OpeningSurvivalView({
               );
             })}
           </div>
-
-          {status === 'survived' && (
-            <div className="rounded-xl bg-gradient-to-r from-emerald-950/80 to-cyan-950/80 border border-emerald-400/50 p-3.5 flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-emerald-100">
-                Survived to Move 10 without falling for amateur traps! +100 XP
-              </div>
-              <button
-                type="button"
-                onClick={() => resetSystem(system)}
-                className="px-3 py-1.5 rounded-lg bg-cyan-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
-              >
-                Drill Again
-              </button>
-            </div>
-          )}
         </div>
       </div>
+
+      {status === 'survived' && (
+        <div className="matte-card rounded-[20px] p-4 border-[var(--success-border)] flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm font-medium text-[var(--text-primary)]">
+            Survived through Move 10 cleanly! <span className="text-[var(--success-text)] font-mono-num">+100 XP</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => resetSystem(system)}
+            className="min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs cursor-pointer"
+          >
+            Drill Again
+          </button>
+        </div>
+      )}
+
+      {/* Slide-Over Opening Lab Inspector Sheet */}
+      <InspectorSheet
+        isOpen={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        title="Opening Systems & Targets"
+        subtitle="Understand pawn breaks and target squares—never rote book moves."
+        badge={`${masteredList.length}/4 Mastered`}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <div className="matte-card rounded-[14px] p-3">
+            <div className="text-[11px] font-mono-num uppercase text-[var(--warning-text)] font-semibold">
+              Target Zone
+            </div>
+            <div className="font-display font-semibold text-sm text-[var(--text-primary)] mt-0.5">
+              {system.targetZone.join(' & ').toUpperCase()}
+            </div>
+          </div>
+          <div className="matte-card rounded-[14px] p-3">
+            <div className="text-[11px] font-mono-num uppercase text-[var(--accent-text)] font-semibold">
+              Key Pawn Break
+            </div>
+            <div className="font-display font-semibold text-sm text-[var(--text-primary)] mt-0.5">
+              {system.pawnBreak.label}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {OPENING_SYSTEMS.map((sys) => {
+            const active = sys.id === system.id;
+            const isMastered = masteredList.includes(sys.id);
+            return (
+              <button
+                key={sys.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(sys.id);
+                  setInspectorOpen(false);
+                }}
+                className={`w-full min-h-[44px] p-3.5 rounded-[14px] border text-left transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)]'
+                    : 'matte-card hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-semibold text-sm text-[var(--text-primary)]">
+                    {sys.name}
+                  </span>
+                  {isMastered && <CheckCircle2 className="w-4 h-4 text-[var(--success-text)] shrink-0" />}
+                </div>
+                <div className="text-xs font-mono-num text-[var(--text-secondary)] mt-0.5">
+                  {sys.sideLabel} · Target {sys.targetSquare}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug">
+                  {sys.planSummary}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </InspectorSheet>
     </div>
   );
 }

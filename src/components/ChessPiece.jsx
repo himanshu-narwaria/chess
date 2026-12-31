@@ -8,9 +8,7 @@ export function ChessPiece({ type, color, className = 'w-full h-full' }) {
   const stroke = isWhite ? '#1e293b' : '#cbd5e1';
   const detail = isWhite ? '#334155' : '#94a3b8';
 
-  const shadowFilter = isWhite
-    ? 'drop-shadow(0 2px 3px rgba(0,0,0,0.65))'
-    : 'drop-shadow(0 2px 3px rgba(0,0,0,0.85))';
+  const shadowFilter = 'var(--piece-shadow)';
 
   return (
     <svg

@@ -1,0 +1,188 @@
+import fs from 'node:fs';
+import { test, expect } from '@playwright/test';
+
+function parseRgb(rgb) {
+  const m = String(rgb).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+  if (!m) return [0, 0, 0];
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function relativeLuminance([r, g, b]) {
+  const [rs, gs, bs] = [r, g, b].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+}
+
+function contrastRatio(rgbA, rgbB) {
+  const l1 = relativeLuminance(parseRgb(rgbA));
+  const l2 = relativeLuminance(parseRgb(rgbB));
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
+  test('fast <2s playable load, legal moves, Hint/X-Ray, Autopsy, Contrast, Backup & Offline PWA', async ({
+    page,
+    context,
+  }, testInfo) => {
+    const consoleErrors = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(err.message);
+    });
+
+    // 1. First-move load under 2 seconds
+    const t0 = Date.now();
+    await page.goto('./', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-square="f3"]')).toBeVisible();
+    await expect(page.locator('[data-square="e5"]')).toBeVisible();
+    const loadMs = Date.now() - t0;
+    expect(loadMs).toBeLessThan(2000);
+
+    // Verify 64 chessboard squares exist
+    await expect(page.locator('[data-square]')).toHaveCount(64);
+
+    // 2. Hint & X-Ray toggles (button click + keyboard shortcuts h / x / r)
+    await page.getByRole('button', { name: 'Hint' }).click();
+    await expect(page.getByText(/Nudge\s*·/i)).toBeVisible();
+    await page.keyboard.press('h');
+    await expect(page.getByText(/Question\s*·/i)).toBeVisible();
+    await page.keyboard.press('x');
+    await expect(page.getByRole('button', { name: /X-Ray ON/i })).toBeVisible();
+    await page.keyboard.press('x');
+    await expect(page.getByRole('button', { name: /X-Ray$/i })).toBeVisible();
+    await page.keyboard.press('r');
+    await expect(page.getByText(/Nudge\s*·/i)).toHaveCount(0);
+
+    // 3. Legal move execution on Mission 1 (Nxe5: f3 -> e5)
+    await page.locator('[data-square="f3"]').click();
+    await page.locator('[data-square="e5"]').click();
+    await expect(page.getByRole('button', { name: /Next Mission:/i })).toBeVisible();
+
+    // Advance cleanly to Mission 2
+    await page.getByRole('button', { name: /Next Mission:/i }).click();
+    await expect(page.getByRole('heading', { name: /The Opening Compass/i })).toBeVisible();
+
+    // 4. PGN Autopsy parsing & Boss encounters
+    await page.getByRole('button', { name: 'Autopsy' }).click();
+    await page.getByRole('button', { name: /Scan Game & Extract Top 3 Blunders/i }).click();
+    await expect(page.getByText(/Detected Boss Encounters \(3\)/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Close PGN Autopsy' }).click();
+
+    // 5. Light & Dark Mode WCAG 4.5:1 Contrast Check
+    const darkPalette = await page.evaluate(() => {
+      const card = document.querySelector('.matte-card');
+      const heading = card?.querySelector('h2');
+      const body = card?.querySelector('p');
+      return {
+        theme: document.documentElement.dataset.theme,
+        bg: getComputedStyle(card).backgroundColor,
+        hColor: getComputedStyle(heading).color,
+        bColor: getComputedStyle(body).color,
+      };
+    });
+    expect(darkPalette.theme).toBe('dark');
+    expect(contrastRatio(darkPalette.hColor, darkPalette.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkPalette.bColor, darkPalette.bg)).toBeGreaterThanOrEqual(4.5);
+
+    await page.getByRole('button', { name: /Switch to Light Mode/i }).click();
+    const lightPalette = await page.evaluate(() => {
+      const card = document.querySelector('.matte-card');
+      const heading = card?.querySelector('h2');
+      const body = card?.querySelector('p');
+      return {
+        theme: document.documentElement.dataset.theme,
+        bg: getComputedStyle(card).backgroundColor,
+        hColor: getComputedStyle(heading).color,
+        bColor: getComputedStyle(body).color,
+      };
+    });
+    expect(lightPalette.theme).toBe('light');
+    expect(contrastRatio(lightPalette.hColor, lightPalette.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(lightPalette.bColor, lightPalette.bg)).toBeGreaterThanOrEqual(4.5);
+
+    // Switch back cleanly to Dark Mode
+    await page.getByRole('button', { name: /Switch to Dark Mode/i }).click();
+
+    // 6. Export / Import Progress JSON inside Settings Sheet
+    await page.getByRole('button', { name: 'Settings and Backup' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Export JSON/i }).click(),
+    ]);
+    const backupPath = testInfo.outputPath('backup.json');
+    await download.saveAs(backupPath);
+    const exported = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    expect(exported.app).toBe('checkmate-protocol');
+    expect(exported.state.xp).toBeGreaterThan(0);
+
+    // Mutate backup copy and re-import to verify cross-device restore
+    exported.state.xp = 1337;
+    const modifiedPath = testInfo.outputPath('backup-restore.json');
+    fs.writeFileSync(modifiedPath, JSON.stringify(exported), 'utf8');
+    await page.setInputFiles('input[aria-label="Import progress backup JSON file"]', modifiedPath);
+    await expect(page.getByText(/Backup restored: 1337 XP/i)).toBeVisible();
+    await page.getByRole('button', { name: /Close Settings & Data Safety/i }).click();
+
+    // 7. PWA Manifest, Cache-First Service Worker, and Offline Execution
+    const manifestRes = await page.evaluate(async () => {
+      const r = await fetch('./manifest.json');
+      return { ok: r.ok, json: await r.json() };
+    });
+    expect(manifestRes.ok).toBe(true);
+    expect(manifestRes.json.display).toBe('standalone');
+    expect(manifestRes.json.icons.some((i) => i.purpose === 'maskable')).toBe(true);
+
+    const cacheCheck = await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      const keys = await caches.keys();
+      const cache = keys.length ? await caches.open(keys[0]) : null;
+      const cachedRequests = cache ? (await cache.keys()).map((r) => r.url) : [];
+      return { swControlled: Boolean(navigator.serviceWorker.controller), keys, cachedRequests };
+    });
+    expect(cacheCheck.keys.length).toBeGreaterThan(0);
+    expect(cacheCheck.cachedRequests.some((u) => u.includes('stockfish-19-lite-single.wasm'))).toBe(true);
+
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-square]')).toHaveCount(64);
+    await expect(page.getByText(/Offline · Saved Locally/i)).toBeVisible();
+    await expect(page.getByText(/1337 XP/i)).toBeVisible();
+    await context.setOffline(false);
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('mobile 390x844 ergonomics: 0px horizontal overflow & 44x44px tap targets', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-square]')).toHaveCount(64);
+
+    const audit = await page.evaluate(() => {
+      const overflowPx = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+      const smallButtons = [];
+      for (const btn of document.querySelectorAll('button')) {
+        const rect = btn.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.width < 43.5 || rect.height < 43.5) {
+          smallButtons.push({
+            label: btn.getAttribute('aria-label') || btn.textContent?.trim() || 'button',
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          });
+        }
+      }
+      const board = document.querySelector('[data-square="a1"]')?.closest('.aspect-square')?.getBoundingClientRect();
+      return { overflowPx, smallButtons, boardRight: board?.right || 0 };
+    });
+
+    expect(audit.overflowPx).toBe(0);
+    expect(audit.smallButtons).toEqual([]);
+    expect(audit.boardRight).toBeLessThanOrEqual(390);
+  });
+});

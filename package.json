@@ -7,9 +7,15 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "verify": "node scripts/verifyCampaign.mjs"
+    "verify": "node scripts/verifyCampaign.mjs",
+    "test:smoke": "playwright test"
   },
-  "keywords": ["chess", "strategy", "stockfish", "tactics"],
+  "keywords": [
+    "chess",
+    "strategy",
+    "stockfish",
+    "tactics"
+  ],
   "author": "CHECKMATE PROTOCOL",
   "license": "MIT",
   "dependencies": {
@@ -20,6 +26,7 @@
     "stockfish": "^19.0.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.4.0",
     "tailwindcss": "^4.3.5",

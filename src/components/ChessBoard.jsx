@@ -14,17 +14,17 @@ function squareCenterPct(sq, orientation) {
 }
 
 const ARROW_COLORS = {
-  cyan: '#22d3ee',
-  red: '#f43f5e',
-  amber: '#f59e0b',
-  emerald: '#10b981',
-  user: '#38bdf8',
+  cyan: '#0A84FF',
+  red: '#FF453A',
+  amber: '#FF9F0A',
+  emerald: '#30D158',
+  user: '#0A84FF',
 };
 
 const HIGHLIGHT_CYCLE = [
-  'rgba(244, 63, 94, 0.45)', // red
-  'rgba(34, 211, 238, 0.42)', // cyan
-  'rgba(245, 158, 11, 0.45)', // amber
+  'rgba(255, 69, 58, 0.36)', // Apple red
+  'rgba(10, 132, 255, 0.34)', // Apple blue
+  'rgba(255, 159, 10, 0.38)', // Apple amber
 ];
 
 export function ChessBoard({
@@ -342,7 +342,8 @@ export function ChessBoard({
         onPointerMove={handlePointerMove}
         onPointerCancel={handlePointerCancel}
         onLostPointerCapture={handlePointerCancel}
-        className={`relative aspect-square w-full overflow-hidden rounded-xl border-2 ${theme.border} shadow-[0_22px_60px_-15px_rgba(0,0,0,0.85)] touch-none`}
+        className={`relative aspect-square w-full overflow-hidden rounded-[18px] border ${theme.border} touch-none`}
+        style={{ boxShadow: 'var(--board-shadow)' }}
       >
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
           {squaresGrid.map(({ sq, r, c, fileIdx, rankIdx, isLight, piece }) => {
@@ -389,8 +390,8 @@ export function ChessBoard({
                     style={{
                       background:
                         weakSq.sideWeakened === 'b'
-                          ? `radial-gradient(circle at center, rgba(34,211,238,${weakSq.intensity === 2 ? 0.34 : 0.2}) 0%, rgba(99,102,241,0.12) 65%, transparent 100%)`
-                          : `radial-gradient(circle at center, rgba(244,63,94,${weakSq.intensity === 2 ? 0.32 : 0.18}) 0%, rgba(249,115,22,0.1) 65%, transparent 100%)`,
+                          ? `radial-gradient(circle at center, rgba(10,132,255,${weakSq.intensity === 2 ? 0.24 : 0.14}) 0%, rgba(10,132,255,0.06) 65%, transparent 100%)`
+                          : `radial-gradient(circle at center, rgba(255,69,58,${weakSq.intensity === 2 ? 0.24 : 0.14}) 0%, rgba(255,69,58,0.06) 65%, transparent 100%)`,
                     }}
                   />
                 )}
@@ -421,7 +422,7 @@ export function ChessBoard({
 
                 {/* Hover ring during drag */}
                 {isHoverTarget && (
-                  <div className="absolute inset-0.5 rounded-sm border-2 border-cyan-300/90 bg-cyan-400/20 pointer-events-none z-10" />
+                  <div className="absolute inset-1 rounded-md border-[1.5px] border-[#0A84FF] bg-[#0A84FF]/15 pointer-events-none z-10" />
                 )}
 
                 {/* Check glow */}
@@ -430,15 +431,15 @@ export function ChessBoard({
                     className="absolute inset-0 pointer-events-none"
                     style={{
                       background:
-                        'radial-gradient(circle at center, rgba(244,63,94,0.85) 0%, rgba(244,63,94,0.35) 55%, transparent 80%)',
+                        'radial-gradient(circle at center, rgba(255,69,58,0.72) 0%, rgba(255,69,58,0.24) 58%, transparent 82%)',
                     }}
                   />
                 )}
 
-                {/* X-Ray Outpost Cyan Tile */}
+                {/* X-Ray Outpost Tile */}
                 {outpost && (
-                  <div className="absolute inset-1 rounded-md border border-cyan-400/75 bg-cyan-400/15 pointer-events-none flex items-end justify-end p-0.5">
-                    <span className="text-[8px] font-mono-num font-bold text-cyan-300 tracking-tighter">
+                  <div className="absolute inset-1 rounded-md border border-[#0A84FF]/70 bg-[#0A84FF]/12 pointer-events-none flex items-end justify-end p-0.5">
+                    <span className="text-[8px] font-mono-num font-bold text-[#0A84FF] tracking-tight">
                       OUT
                     </span>
                   </div>
@@ -446,18 +447,18 @@ export function ChessBoard({
 
                 {/* X-Ray King Shelter Danger */}
                 {dangerZone && (
-                  <div className="absolute inset-0 bg-rose-500/14 border border-rose-500/25 pointer-events-none" />
+                  <div className="absolute inset-0 bg-[#FF453A]/10 border border-[#FF453A]/20 pointer-events-none" />
                 )}
 
-                {/* X-Ray Undefended / Hanging Halo */}
+                {/* X-Ray Undefended / Hanging Ring */}
                 {undef && (
                   <div
-                    className={`absolute inset-1 rounded-full pointer-events-none border-2 ${
+                    className={`absolute inset-1 rounded-full pointer-events-none border-[1.5px] ${
                       undef.severity === 'critical'
-                        ? 'border-rose-500 bg-rose-500/15 shadow-[0_0_16px_rgba(244,63,94,0.92)] animate-pulse'
+                        ? 'border-[#FF453A] bg-[#FF453A]/10'
                         : undef.severity === 'high'
-                          ? 'border-amber-400 shadow-[0_0_11px_rgba(245,158,11,0.75)]'
-                          : 'border-amber-300/55 border-dashed'
+                          ? 'border-[#FF9F0A]/80'
+                          : 'border-[#FF9F0A]/45 border-dashed'
                     }`}
                   />
                 )}
@@ -465,12 +466,12 @@ export function ChessBoard({
                 {/* Pulsing Lesson / Hint Target Ring */}
                 {pulseColor && (
                   <div
-                    className={`absolute inset-1 rounded-lg border-2 pointer-events-none animate-pulse-ring z-10 ${
+                    className={`absolute inset-1 rounded-lg border-[1.5px] pointer-events-none animate-pulse-ring z-10 ${
                       pulseColor === 'red'
-                        ? 'border-rose-400 bg-rose-500/15 shadow-[0_0_16px_rgba(244,63,94,0.65)]'
+                        ? 'border-[#FF453A] bg-[#FF453A]/12'
                         : pulseColor === 'amber'
-                          ? 'border-amber-400 bg-amber-400/15 shadow-[0_0_16px_rgba(245,158,11,0.6)]'
-                          : 'border-cyan-300 bg-cyan-400/15 shadow-[0_0_16px_rgba(34,211,238,0.65)]'
+                          ? 'border-[#FF9F0A] bg-[#FF9F0A]/12'
+                          : 'border-[#0A84FF] bg-[#0A84FF]/14'
                     }`}
                   />
                 )}
@@ -512,9 +513,9 @@ export function ChessBoard({
                 {targetMove && !hideLegalDots && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
                     {targetMove.captured || piece ? (
-                      <div className="w-[84%] h-[84%] rounded-full border-[4px] border-cyan-300/75 shadow-[0_0_10px_rgba(34,211,238,0.45)]" />
+                      <div className="w-[84%] h-[84%] rounded-full border-[3px] border-[#0A84FF]/70" />
                     ) : (
-                      <div className="w-[28%] h-[28%] rounded-full bg-cyan-300/80 shadow-[0_0_8px_rgba(34,211,238,0.6)]" />
+                      <div className="w-[26%] h-[26%] rounded-full bg-[#0A84FF]/75" />
                     )}
                   </div>
                 )}
@@ -566,8 +567,8 @@ export function ChessBoard({
                     x2={x2}
                     y2={y2}
                     stroke={hex}
-                    strokeWidth="3.2"
-                    strokeOpacity="0.24"
+                    strokeWidth="2.1"
+                    strokeOpacity="0.16"
                     strokeLinecap="round"
                   />
                   <line
@@ -576,8 +577,8 @@ export function ChessBoard({
                     x2={x2}
                     y2={y2}
                     stroke={hex}
-                    strokeWidth="1.3"
-                    strokeOpacity="0.95"
+                    strokeWidth="1.05"
+                    strokeOpacity="0.92"
                     markerEnd={`url(#arrow-${colorKey})`}
                     className="animate-laser-flow"
                   />
@@ -585,11 +586,11 @@ export function ChessBoard({
                     <circle
                       cx={throughPt.x}
                       cy={throughPt.y}
-                      r="3.2"
+                      r="3"
                       fill="none"
                       stroke={hex}
                       strokeWidth="0.7"
-                      strokeDasharray="1.5 1.2"
+                      strokeDasharray="1.4 1.1"
                     />
                   )}
                 </g>
@@ -605,9 +606,9 @@ export function ChessBoard({
                   x2={p2.x}
                   y2={p2.y}
                   stroke={hex}
-                  strokeWidth="0.95"
-                  strokeDasharray="1.8 1.4"
-                  strokeOpacity="0.88"
+                  strokeWidth="0.85"
+                  strokeDasharray="1.6 1.4"
+                  strokeOpacity="0.82"
                 />
               );
             }
@@ -620,9 +621,9 @@ export function ChessBoard({
                     y1={p1.y}
                     x2={x2}
                     y2={y2}
-                    stroke="#10b981"
-                    strokeWidth="4.2"
-                    strokeOpacity="0.32"
+                    stroke="#30D158"
+                    strokeWidth="2.8"
+                    strokeOpacity="0.22"
                     strokeLinecap="round"
                   />
                   <line
@@ -630,8 +631,8 @@ export function ChessBoard({
                     y1={p1.y}
                     x2={x2}
                     y2={y2}
-                    stroke="#34d399"
-                    strokeWidth="2.1"
+                    stroke="#30D158"
+                    strokeWidth="1.6"
                     strokeOpacity="0.95"
                     strokeLinecap="round"
                     markerEnd="url(#arrow-emerald)"
@@ -648,9 +649,9 @@ export function ChessBoard({
                 x2={x2}
                 y2={y2}
                 stroke={hex}
-                strokeWidth={a.kind === 'preview' ? '1.8' : '2.1'}
-                strokeOpacity={a.kind === 'preview' ? '0.68' : '0.88'}
-                strokeDasharray={a.kind === 'preview' ? '2.5 1.8' : undefined}
+                strokeWidth={a.kind === 'preview' ? '1.4' : '1.7'}
+                strokeOpacity={a.kind === 'preview' ? '0.62' : '0.86'}
+                strokeDasharray={a.kind === 'preview' ? '2.2 1.6' : undefined}
                 strokeLinecap="round"
                 markerEnd={`url(#arrow-${colorKey})`}
               />
@@ -658,34 +659,37 @@ export function ChessBoard({
           })}
         </svg>
 
-        {/* Floating Animated Callout ("FORK!", "PIN!", "BLUNDER PUNISHED!") */}
+        {/* Minimal Floating Callout Pill */}
         {callout && (
           <div
             key={callout.id}
-            className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-callout-pop"
+            className="absolute left-1/2 top-3 z-40 pointer-events-none animate-callout-pop"
           >
-            <div
-              className={`px-4 py-1.5 rounded-full font-display font-bold text-base sm:text-lg tracking-wider uppercase border shadow-2xl whitespace-nowrap ${
-                callout.tone === 'danger'
-                  ? 'bg-rose-950/90 text-rose-200 border-rose-400 shadow-rose-500/40'
-                  : callout.tone === 'amber'
-                    ? 'bg-amber-950/90 text-amber-200 border-amber-400 shadow-amber-500/40'
-                    : 'bg-cyan-950/90 text-cyan-200 border-cyan-300 shadow-cyan-500/50'
-              }`}
-            >
-              {callout.text}
+            <div className="liquid-glass px-3.5 py-1.5 rounded-full font-display font-semibold text-xs sm:text-sm tracking-tight text-[var(--text-primary)] flex items-center gap-2 whitespace-nowrap">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{
+                  backgroundColor:
+                    callout.tone === 'danger'
+                      ? '#FF453A'
+                      : callout.tone === 'amber'
+                        ? '#FF9F0A'
+                        : '#30D158',
+                }}
+              />
+              <span>{callout.text}</span>
             </div>
           </div>
         )}
 
-        {/* Promotion Picker Overlay */}
+        {/* Promotion Picker Overlay (Liquid Glass Sheet) */}
         {pendingPromotion && (
-          <div className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center">
-            <div className="glass-panel rounded-2xl p-4 text-center space-y-3 border border-cyan-400/35">
-              <div className="text-xs font-mono-num uppercase tracking-widest text-cyan-300">
-                Choose Promotion
+          <div className="absolute inset-0 z-50 bg-[var(--scrim)] backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="liquid-glass rounded-[24px] p-4 text-center space-y-3 animate-modal-pop">
+              <div className="text-xs font-medium text-[var(--text-secondary)]">
+                Promote Pawn
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 {['q', 'r', 'b', 'n'].map((promo) => (
                   <button
                     key={promo}
@@ -695,7 +699,7 @@ export function ChessBoard({
                       setPendingPromotion(null);
                       onMoveAttempt?.({ from, to, promotion: promo });
                     }}
-                    className="w-14 h-14 rounded-xl bg-slate-800/90 hover:bg-cyan-500/25 border border-slate-600/60 hover:border-cyan-400 p-1.5 transition-all cursor-pointer"
+                    className="w-12 h-12 min-w-[44px] min-h-[44px] rounded-[12px] matte-card hover:border-[var(--accent)] p-1.5 spring-transition transition-all cursor-pointer"
                     aria-label={`Promote to ${promo}`}
                   >
                     <ChessPiece type={promo} color={pendingPromotion.color} />
@@ -705,7 +709,7 @@ export function ChessBoard({
               <button
                 type="button"
                 onClick={() => setPendingPromotion(null)}
-                className="text-xs text-slate-400 hover:text-slate-200 underline cursor-pointer"
+                className="min-h-[44px] px-4 rounded-full text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 Cancel
               </button>

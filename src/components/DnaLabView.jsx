@@ -1,13 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   Activity,
   Crosshair,
   Download,
+  Eye,
   Flame,
   Image as ImageIcon,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   X,
   Zap,
@@ -20,13 +22,15 @@ import {
   renderRankCardToCanvas,
 } from '../utils/rankCardGenerator';
 import { ChessBoard } from './ChessBoard';
+import { FloatingControlPill } from './FloatingControlPill';
+import { InspectorSheet } from './InspectorSheet';
 import { soundEngine } from '../utils/soundEngine';
 import { computeXRayAnalysis } from '../engine/chessAnalytics';
 
 function StrategyRadarSvg({ axes }) {
   const cx = 140;
   const cy = 140;
-  const maxR = 92;
+  const maxR = 90;
   const n = axes.length;
 
   const points = axes.map((item, idx) => {
@@ -60,7 +64,8 @@ function StrategyRadarSvg({ axes }) {
             key={ring}
             points={rPoints}
             fill="none"
-            stroke="rgba(148,163,184,0.18)"
+            stroke="var(--border-strong)"
+            strokeOpacity="0.45"
             strokeWidth="1"
           />
         );
@@ -73,29 +78,30 @@ function StrategyRadarSvg({ axes }) {
           y1={cy}
           x2={cx + Math.cos((Math.PI * 2 * idx) / n - Math.PI / 2) * maxR}
           y2={cy + Math.sin((Math.PI * 2 * idx) / n - Math.PI / 2) * maxR}
-          stroke="rgba(148,163,184,0.2)"
+          stroke="var(--border-strong)"
+          strokeOpacity="0.45"
           strokeWidth="1"
         />
       ))}
 
       <polygon
         points={polyPoints}
-        fill="rgba(52, 211, 153, 0.22)"
-        stroke="#34d399"
-        strokeWidth="2.2"
+        fill="rgba(48, 209, 88, 0.18)"
+        stroke="#30D158"
+        strokeWidth="2"
       />
 
       {points.map((p) => (
         <g key={p.axis}>
-          <circle cx={p.x} cy={p.y} r="4" fill="#34d399" stroke="#0f172a" strokeWidth="1.5" />
+          <circle cx={p.x} cy={p.y} r="3.8" fill="#30D158" stroke="var(--surface)" strokeWidth="1.5" />
           <text
             x={p.lx}
             y={p.ly}
             textAnchor="middle"
             dominantBaseline="middle"
-            fill="#cbd5e1"
+            fill="var(--text-secondary)"
             fontSize="8.8"
-            fontWeight="700"
+            fontWeight="600"
           >
             {p.axis} ({p.score})
           </text>
@@ -108,7 +114,7 @@ function StrategyRadarSvg({ axes }) {
 function RadarChart({ dna }) {
   const cx = 140;
   const cy = 140;
-  const maxR = 96;
+  const maxR = 92;
   const n = DNA_CATEGORIES.length;
 
   const points = DNA_CATEGORIES.map((cat, idx) => {
@@ -139,7 +145,8 @@ function RadarChart({ dna }) {
             key={ring}
             points={rPoints}
             fill="none"
-            stroke="rgba(148,163,184,0.18)"
+            stroke="var(--border-strong)"
+            strokeOpacity="0.45"
             strokeWidth="1"
           />
         );
@@ -152,16 +159,17 @@ function RadarChart({ dna }) {
           y1={cy}
           x2={cx + Math.cos((Math.PI * 2 * idx) / n - Math.PI / 2) * maxR}
           y2={cy + Math.sin((Math.PI * 2 * idx) / n - Math.PI / 2) * maxR}
-          stroke="rgba(148,163,184,0.2)"
+          stroke="var(--border-strong)"
+          strokeOpacity="0.45"
           strokeWidth="1"
         />
       ))}
 
       <polygon
         points={polyPoints}
-        fill="rgba(34, 211, 238, 0.22)"
-        stroke="#22d3ee"
-        strokeWidth="2.2"
+        fill="rgba(10, 132, 255, 0.18)"
+        stroke="#0A84FF"
+        strokeWidth="2"
       />
 
       {points.map((p) => (
@@ -169,9 +177,9 @@ function RadarChart({ dna }) {
           <circle
             cx={p.x}
             cy={p.y}
-            r="4"
-            fill={p.mistakes > 0 && p.mastery < 55 ? '#f43f5e' : '#22d3ee'}
-            stroke="#0f172a"
+            r="3.8"
+            fill={p.mistakes > 0 && p.mastery < 55 ? '#FF453A' : '#0A84FF'}
+            stroke="var(--surface)"
             strokeWidth="1.5"
           />
           <text
@@ -179,7 +187,7 @@ function RadarChart({ dna }) {
             y={p.ly}
             textAnchor="middle"
             dominantBaseline="middle"
-            fill="#cbd5e1"
+            fill="var(--text-secondary)"
             fontSize="9"
             fontWeight="600"
           >
@@ -203,8 +211,9 @@ export function DnaLabView({
   const nemesisCategory = useMemo(() => getNemesisCategory(state.dna), [state.dna]);
   const strategyAxes = useMemo(() => computeStrategyAxes(state), [state]);
   const protocolElo = useMemo(() => estimateProtocolElo(state), [state]);
-  const [radarTab, setRadarTab] = useState('strategy'); // 'strategy' | 'blunder'
+  const [radarTab, setRadarTab] = useState('strategy'); // 'strategy' | 'blunder' | 'drill'
   const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const canvasRef = useRef(null);
   const [drillCategory, setDrillCategory] = useState(nemesisCategory);
   const [drillIndex, setDrillIndex] = useState(0);
@@ -224,7 +233,7 @@ export function DnaLabView({
   const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
 
-  const loadDrill = (mission) => {
+  const loadDrill = useCallback((mission) => {
     setFen(mission.fen);
     setStepIndex(0);
     setLastMove(null);
@@ -232,22 +241,46 @@ export function DnaLabView({
     setDrillMsg(null);
     setCallout(null);
     setShakeType(null);
-  };
+  }, []);
 
   useEffect(() => {
     loadDrill(currentDrill);
-  }, [currentDrill.id]);
+  }, [currentDrill, loadDrill]);
+
+  // Global reset shortcuts while on DNA view
+  useEffect(() => {
+    const onReset = () => loadDrill(currentDrill);
+    window.addEventListener('protocol:undo', onReset);
+    window.addEventListener('protocol:reset', onReset);
+    return () => {
+      window.removeEventListener('protocol:undo', onReset);
+      window.removeEventListener('protocol:reset', onReset);
+    };
+  }, [currentDrill, loadDrill]);
+
+  useEffect(() => {
+    if (!cardModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setCardModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cardModalOpen]);
 
   const triggerShake = (type) => {
     setShakeType(type);
-    setTimeout(() => setShakeType(null), 380);
+    setTimeout(() => setShakeType(null), 320);
   };
 
-  const handleSelectCategory = (cat) => {
+  const handleSelectCategory = (cat, jumpToDrill = false) => {
     setDrillCategory(cat);
     setDrillIndex(0);
     const first = MISSIONS.find((m) => m.dnaCategory === cat) || MISSIONS[0];
     loadDrill(first);
+    if (jumpToDrill) {
+      setRadarTab('drill');
+      setInspectorOpen(false);
+    }
   };
 
   const handleMoveAttempt = ({ from, to, promotion }) => {
@@ -297,13 +330,12 @@ export function DnaLabView({
       } else {
         setDrillStatus('cleared');
         soundEngine.playCombo(3);
-        setCallout({ id: Date.now(), text: 'DNA UPGRADED!', tone: 'cyan' });
+        setCallout({ id: Date.now(), text: 'DNA Upgraded', tone: 'cyan' });
         setDrillMsg({
           tone: 'good',
           text: `${expected.feedback} (${currentDrill.takeaway})`,
         });
 
-        // Spaced-repetition mastery boost in localStorage
         setState((prev) => {
           const entry = prev.dna[drillCategory] || { mistakes: 0, drilled: 0, mastery: 50 };
           return {
@@ -325,16 +357,15 @@ export function DnaLabView({
       return;
     }
 
-    // Wrong move -> rewind cleanly
     const prevFen = fen;
     setFen(chess.fen());
     setDrillStatus('rewinding');
     soundEngine.playDefeat();
     triggerShake('heavy');
-    setCallout({ id: Date.now(), text: 'BLUNDER CAUGHT', tone: 'danger' });
+    setCallout({ id: Date.now(), text: 'Blunder Caught', tone: 'danger' });
     setDrillMsg({
       tone: 'danger',
-      text: `Watch out — ${moveObj.san} misses the ${drillCategory} pattern. Rewinding!`,
+      text: `${moveObj.san} misses the ${drillCategory} pattern. Rewinding.`,
     });
 
     setTimeout(() => {
@@ -367,234 +398,300 @@ export function DnaLabView({
 
   const xray = useMemo(() => (xrayEnabled ? computeXRayAnalysis(fen) : null), [fen, xrayEnabled]);
 
+  const drillDockItems = [
+    {
+      id: 'reset',
+      label: 'Reset',
+      icon: RotateCcw,
+      title: 'Reset drill (R or Cmd/Ctrl+Z)',
+      onClick: () => loadDrill(currentDrill),
+    },
+    {
+      id: 'xray',
+      label: xrayEnabled ? 'X-Ray ON' : 'X-Ray',
+      icon: Eye,
+      active: xrayEnabled,
+      title: 'Toggle X-Ray Threats (X)',
+      onClick: onToggleXray,
+    },
+    {
+      id: 'categories',
+      label: 'Focus Area',
+      icon: SlidersHorizontal,
+      active: inspectorOpen,
+      title: 'Choose DNA Category to Drill',
+      onClick: () => setInspectorOpen(true),
+    },
+  ];
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left: Strategy Radar, Rank Card Export & Blunder DNA Breakdown */}
-      <div className="lg:col-span-5 space-y-4">
-        <div className="glass-panel rounded-2xl p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Activity className="w-5 h-5 text-cyan-300" />
-              <h2 className="font-display font-bold text-base text-white">Strategy & DNA Radar</h2>
+    <div className="max-w-[600px] mx-auto flex flex-col gap-3">
+      {/* Unified Header + Segmented Pill */}
+      <div className="matte-card rounded-[24px] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-full bg-[var(--accent-tint)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+              <Activity className="w-5 h-5" />
             </div>
-            <button
-              type="button"
-              onClick={() => setCardModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Generate Rank Card</span>
-            </button>
+            <div>
+              <h2 className="font-display font-semibold text-base sm:text-lg text-[var(--text-primary)]">
+                Strategy & DNA Lab
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Est. Protocol Elo:{' '}
+                <strong className="font-mono-num text-[var(--accent-text)]">{protocolElo} Elo</strong>
+              </p>
+            </div>
           </div>
 
-          {/* Radar Mode Sub-Tabs */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
-            <button
-              type="button"
-              onClick={() => setRadarTab('strategy')}
-              className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
-                radarTab === 'strategy' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
-              }`}
-            >
-              6-Axis Strategy Radar
-            </button>
-            <button
-              type="button"
-              onClick={() => setRadarTab('blunder')}
-              className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
-                radarTab === 'blunder' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300'
-              }`}
-            >
-              Blunder DNA ({nemesisCategory.split(' ')[0]})
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setCardModalOpen(true)}
+            className="min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-1.5 spring-transition transition-colors cursor-pointer"
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span>Generate Rank Card</span>
+          </button>
+        </div>
 
-          {radarTab === 'strategy' ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs px-1">
-                <span className="text-slate-400 font-mono-num">EST. PROTOCOL ELO</span>
-                <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/40 font-mono-num font-bold text-cyan-300">
-                  {protocolElo} Elo
+        <div className="grid grid-cols-3 gap-1 matte-inset rounded-[16px] p-1 text-xs">
+          {[
+            { id: 'strategy', label: 'Strategy Radar' },
+            { id: 'blunder', label: 'Blunder DNA' },
+            { id: 'drill', label: 'Nemesis Drill' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setRadarTab(tab.id)}
+              className={`min-h-[44px] px-2 rounded-[12px] font-medium spring-transition transition-all cursor-pointer ${
+                radarTab === tab.id
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Tab 1: 6-Axis Strategy Radar */}
+      {radarTab === 'strategy' && (
+        <div className="matte-card rounded-[24px] p-5 space-y-4">
+          <StrategyRadarSvg axes={strategyAxes} />
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {strategyAxes.map((ax) => (
+              <div
+                key={ax.axis}
+                className="matte-inset rounded-[14px] p-3 flex items-center justify-between text-xs"
+              >
+                <span className="font-medium text-[var(--text-primary)]">{ax.axis}</span>
+                <span className="font-mono-num font-semibold text-[var(--success-text)]">
+                  {ax.score}%
                 </span>
               </div>
-              <StrategyRadarSvg axes={strategyAxes} />
-              <div className="grid grid-cols-2 gap-2">
-                {strategyAxes.map((ax) => (
-                  <div
-                    key={ax.axis}
-                    className="rounded-xl bg-slate-900/75 border border-slate-800 p-2.5 flex items-center justify-between text-xs"
-                  >
-                    <span className="font-semibold text-slate-200">{ax.axis}</span>
-                    <span className="font-mono-num font-bold text-emerald-300">{ax.score}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <>
-              <RadarChart dna={state.dna} />
-              {/* Category DNA Cards */}
-              <div className="space-y-2">
-                {DNA_CATEGORIES.map((cat) => {
-                  const info = state.dna[cat] || { mistakes: 0, drilled: 0, mastery: 50 };
-                  const isNemesis = cat === nemesisCategory;
-                  const active = cat === drillCategory;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => handleSelectCategory(cat)}
-                      className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        active
-                          ? 'bg-cyan-500/15 border-cyan-400/70'
-                          : 'bg-slate-900/70 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5 font-semibold text-white">
-                          {isNemesis && <Flame className="w-3.5 h-3.5 text-rose-400" />}
-                          <span>{cat}</span>
-                        </div>
-                        <div className="flex items-center gap-2 font-mono-num text-[11px]">
-                          <span className="text-rose-300">{info.mistakes} slips</span>
-                          <span className="text-cyan-300">{info.mastery}%</span>
-                        </div>
-                      </div>
-                      <div className="mt-1.5 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            info.mastery < 45 ? 'bg-rose-500' : 'bg-cyan-400'
-                          }`}
-                          style={{ width: `${info.mastery}%` }}
-                        />
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setRadarTab('drill')}
+            className="w-full min-h-[44px] rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Crosshair className="w-4 h-4 text-[var(--danger-text)]" />
+            <span>Train Nemesis Weakness: {nemesisCategory}</span>
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Right: Nemesis Spaced-Repetition Drill */}
-      <div className="lg:col-span-7 space-y-3">
-        <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-[11px] font-mono-num font-bold text-rose-200 flex items-center gap-1">
-                <Crosshair className="w-3.5 h-3.5" /> NEMESIS DRILL
-              </span>
-              <span className="text-xs font-mono-num text-cyan-300">
-                {drillCategory} · Rep {(drillIndex % drillDeck.length) + 1}/{drillDeck.length}
-              </span>
+      {/* Tab 2: Blunder DNA */}
+      {radarTab === 'blunder' && (
+        <div className="matte-card rounded-[24px] p-5 space-y-4">
+          <RadarChart dna={state.dna} />
+          <div className="space-y-2">
+            {DNA_CATEGORIES.map((cat) => {
+              const info = state.dna[cat] || { mistakes: 0, drilled: 0, mastery: 50 };
+              const isNemesis = cat === nemesisCategory;
+              const active = cat === drillCategory;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => handleSelectCategory(cat, true)}
+                  className={`w-full min-h-[44px] p-3 rounded-[14px] border text-left spring-transition transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)]'
+                      : 'matte-inset hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                      {isNemesis && <Flame className="w-3.5 h-3.5 text-[var(--danger-text)]" />}
+                      <span>{cat}</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 font-mono-num text-xs">
+                      <span className="text-[var(--danger-text)]">{info.mistakes} slips</span>
+                      <span className="text-[var(--accent-text)] font-semibold">{info.mastery}%</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 h-1.5 rounded-full bg-[var(--surface)] overflow-hidden">
+                    <div
+                      className="h-full spring-transition transition-all duration-300"
+                      style={{
+                        width: `${info.mastery}%`,
+                        backgroundColor: info.mastery < 45 ? '#FF453A' : '#0A84FF',
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: Board-First Nemesis Drill */}
+      {radarTab === 'drill' && (
+        <>
+          <div className="matte-card rounded-[20px] px-4 py-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs font-mono-num">
+                <span className="text-[var(--danger-text)] font-semibold">NEMESIS DRILL</span>
+                <span className="text-[var(--text-muted)]">·</span>
+                <span className="text-[var(--accent-text)]">
+                  {drillCategory} ({(drillIndex % drillDeck.length) + 1}/{drillDeck.length})
+                </span>
+              </div>
+              <p className="text-sm text-[var(--text-primary)] mt-0.5 leading-snug">
+                {currentDrill.hook}
+              </p>
             </div>
-            <p className="text-sm font-medium text-slate-100 mt-1">{currentDrill.hook}</p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleXray}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                xrayEnabled
-                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                  : 'bg-slate-900/80 border-slate-700 text-slate-300'
+          <div className="w-full max-w-[560px] mx-auto">
+            <ChessBoard
+              fen={fen}
+              orientation={currentDrill.playerColor}
+              themeId={boardTheme}
+              interactive={drillStatus === 'playing'}
+              allowedColor={currentDrill.playerColor}
+              lastMove={lastMove}
+              pulses={drillStatus === 'playing' ? currentDrill.introOverlays?.pulses || [] : []}
+              arrows={drillStatus === 'playing' ? currentDrill.introOverlays?.arrows || [] : []}
+              xray={xray}
+              xrayEnabled={xrayEnabled}
+              shakeType={shakeType}
+              callout={callout}
+              onMoveAttempt={handleMoveAttempt}
+            />
+          </div>
+
+          <div className="flex justify-center">
+            <FloatingControlPill items={drillDockItems} />
+          </div>
+
+          {drillMsg && (
+            <div
+              className={`matte-card rounded-[20px] p-4 flex flex-wrap items-center justify-between gap-3 ${
+                drillMsg.tone === 'danger'
+                  ? 'border-[var(--danger-border)] bg-[var(--danger-tint)]'
+                  : 'border-[var(--success-border)] bg-[var(--success-tint)]'
               }`}
             >
-              X-Ray
-            </button>
-            <button
-              type="button"
-              onClick={() => loadDrill(currentDrill)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-700 text-xs font-semibold text-slate-300 cursor-pointer flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
-            </button>
-          </div>
-        </div>
+              <div className="flex items-start gap-2.5 text-sm text-[var(--text-primary)]">
+                {drillMsg.tone === 'danger' ? (
+                  <ShieldAlert className="w-4 h-4 text-[var(--danger-text)] shrink-0 mt-0.5" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-[var(--success-text)] shrink-0 mt-0.5" />
+                )}
+                <span>{drillMsg.text}</span>
+              </div>
 
-        <div className="w-full max-w-[530px] mx-auto">
-          <ChessBoard
-            fen={fen}
-            orientation={currentDrill.playerColor}
-            themeId={boardTheme}
-            interactive={drillStatus === 'playing'}
-            allowedColor={currentDrill.playerColor}
-            lastMove={lastMove}
-            pulses={drillStatus === 'playing' ? currentDrill.introOverlays?.pulses || [] : []}
-            arrows={drillStatus === 'playing' ? currentDrill.introOverlays?.arrows || [] : []}
-            xray={xray}
-            xrayEnabled={xrayEnabled}
-            shakeType={shakeType}
-            callout={callout}
-            onMoveAttempt={handleMoveAttempt}
-          />
-        </div>
-
-        {drillMsg && (
-          <div
-            className={`w-full max-w-[540px] mx-auto rounded-xl p-3.5 border flex items-center justify-between gap-3 ${
-              drillMsg.tone === 'danger'
-                ? 'bg-rose-950/60 border-rose-500/50 text-rose-100'
-                : 'bg-emerald-950/55 border-emerald-500/45 text-emerald-100'
-            }`}
-          >
-            <div className="flex items-start gap-2 text-sm">
-              {drillMsg.tone === 'danger' ? (
-                <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-              ) : (
-                <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              {drillStatus === 'cleared' && (
+                <button
+                  type="button"
+                  onClick={handleNextDrill}
+                  className="min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Next Drill</span>
+                </button>
               )}
-              <span>{drillMsg.text}</span>
             </div>
+          )}
 
-            {drillStatus === 'cleared' && (
-              <button
-                type="button"
-                onClick={handleNextDrill}
-                className="shrink-0 px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs flex items-center gap-1 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Next Drill</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          <InspectorSheet
+            isOpen={inspectorOpen}
+            onClose={() => setInspectorOpen(false)}
+            title="Nemesis Drill Focus"
+            subtitle="Spaced-repetition drills generated from your lowest-mastery category."
+            badge={nemesisCategory}
+          >
+            <div className="space-y-2">
+              {DNA_CATEGORIES.map((cat) => {
+                const info = state.dna[cat] || { mistakes: 0, drilled: 0, mastery: 50 };
+                const active = cat === drillCategory;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat, true)}
+                    className={`w-full min-h-[44px] p-3 rounded-[14px] border text-left flex items-center justify-between text-xs cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)]'
+                        : 'matte-card hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <span className="font-medium text-[var(--text-primary)]">{cat}</span>
+                    <span className="font-mono-num text-[var(--accent-text)] font-semibold">
+                      {info.mastery}% ({info.mistakes} slips)
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </InspectorSheet>
+        </>
+      )}
 
-      {/* Shareable PNG Rank Card Modal */}
+      {/* Liquid Glass Shareable PNG Rank Card Modal */}
       {cardModalOpen && (
-        <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="glass-panel w-full max-w-3xl rounded-2xl p-5 space-y-4 border border-cyan-400/40">
-            <div className="flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-[95] bg-[var(--scrim)] backdrop-blur-[3px] flex items-center justify-center p-4"
+          onClick={() => setCardModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass w-full max-w-3xl rounded-[28px] p-5 space-y-4 animate-modal-pop"
+          >
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-display font-bold text-lg text-white">
+                <h3 className="font-display font-semibold text-lg text-[var(--text-primary)]">
                   Shareable Protocol Rank Card
                 </h3>
-                <p className="text-xs text-slate-400">
-                  Generated live from your Elo tier, streak, and 6-axis strategy radar.
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Rendered live from your Elo tier, streak, and 6-axis strategy radar.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCardModalOpen(false)}
                 aria-label="Close Rank Card modal"
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-full matte-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-xl overflow-hidden border border-slate-700/70 bg-slate-950">
+            <div className="rounded-[16px] overflow-hidden border border-[var(--border-hairline)] bg-[#0A0A0C]">
               <canvas ref={canvasRef} className="w-full h-auto block" />
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleDownloadRankCard}
-                className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-display font-bold text-sm flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-display font-semibold text-sm flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>Download PNG Card</span>

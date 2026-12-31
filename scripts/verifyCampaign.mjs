@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { Chess, SQUARES, validateFen } from 'chess.js';
 import { MISSIONS } from '../src/data/campaignData.js';
+import { validateAllChessContent } from '../src/utils/devContentValidator.js';
 
 const require = createRequire(import.meta.url);
 const findEngine = require('stockfish').findEngine;
@@ -177,6 +178,10 @@ async function main() {
   }
 
   runner.terminate();
+  const contentReport = validateAllChessContent();
+  if (!contentReport.ok) {
+    failures += contentReport.errors.length;
+  }
   console.log(`\nDone. Total hard failures: ${failures}`);
   process.exit(failures > 0 ? 1 : 0);
 }

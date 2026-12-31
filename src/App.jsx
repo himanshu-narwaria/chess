@@ -6,19 +6,29 @@ import {
   Compass,
   FileSearch,
   Flame,
+  Moon,
   Palette,
   Radio,
+  RefreshCw,
+  Settings,
   Shield,
+  Sun,
   Swords,
   Trophy,
   Volume2,
   VolumeX,
+  WifiOff,
   Zap,
 } from 'lucide-react';
 import { BOARD_THEMES, getRankForXp } from './data/sparringData';
 import { getQuestCards, loadState, saveState } from './utils/storage';
 import { soundEngine } from './utils/soundEngine';
 import { broadcastEngine } from './utils/broadcastEngine';
+import {
+  applyServiceWorkerUpdate,
+  initPersistentStorage,
+  registerServiceWorker,
+} from './utils/pwa';
 import { CampaignView } from './components/CampaignView';
 import { OpeningSurvivalView } from './components/OpeningSurvivalView';
 import { MasterPlanView } from './components/MasterPlanView';
@@ -27,32 +37,110 @@ import { DnaLabView } from './components/DnaLabView';
 import { BlitzGauntletView } from './components/BlitzGauntletView';
 import { QuestsModal } from './components/QuestsModal';
 import { PgnAutopsyModal } from './components/PgnAutopsyModal';
+import { SettingsSheet } from './components/SettingsSheet';
+
+const NAV_MODES = [
+  { id: 'campaign', label: 'Campaign', icon: Swords },
+  { id: 'openings', label: 'Openings', icon: Compass },
+  { id: 'master', label: 'Master Plan', icon: BookOpen },
+  { id: 'sparring', label: 'Sparring', icon: Bot },
+  { id: 'dna', label: 'Radar', icon: Activity },
+  { id: 'blitz', label: 'Blitz 3m', icon: Zap },
+];
 
 export default function App() {
   const [state, setState] = useState(() => loadState());
-  const [mode, setMode] = useState('campaign'); // 'campaign' | 'openings' | 'master' | 'sparring' | 'dna' | 'blitz'
+  const [mode, setMode] = useState('campaign');
   const [questsOpen, setQuestsOpen] = useState(false);
   const [autopsyOpen, setAutopsyOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [xpPop, setXpPop] = useState(null);
+
+  // Offline PWA & Persistent Storage state
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineNoticeDismissed, setOfflineNoticeDismissed] = useState(false);
+  const [storageInfo, setStorageInfo] = useState({ supported: false, persisted: false });
+  const [swRegistration, setSwRegistration] = useState(null);
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  const colorScheme = state.colorScheme === 'light' ? 'light' : 'dark';
 
   useEffect(() => {
     saveState(state);
     soundEngine.setMuted(state.muted);
     broadcastEngine.setEnabled(state.broadcastOn);
     broadcastEngine.setMuted(state.muted);
-  }, [state]);
+    document.documentElement.dataset.theme = colorScheme;
+    document.documentElement.classList.toggle('dark', colorScheme === 'dark');
 
-  // Global keyboard shortcut 'X' for X-Ray Threat Mode
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', colorScheme === 'light' ? '#F5F5F7' : '#0A0A0C');
+    }
+  }, [state, colorScheme]);
+
+  // Persistent storage + Service Worker lifecycle + online/offline status
+  useEffect(() => {
+    initPersistentStorage().then((info) => setStorageInfo(info));
+
+    const cleanupSw = registerServiceWorker({
+      onOfflineReady: (reg) => {
+        setSwRegistration(reg);
+        setOfflineReady(true);
+      },
+      onUpdateAvailable: (reg) => {
+        setSwRegistration(reg);
+        setUpdateAvailable(true);
+      },
+    });
+
+    const onOnline = () => {
+      setIsOnline(true);
+      setOfflineNoticeDismissed(false);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      setOfflineNoticeDismissed(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    return () => {
+      cleanupSw();
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Global Keyboard Shortcuts: Cmd/Ctrl+Z (Undo), H (Hint), X (X-Ray), R (Reset)
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if (e.key === 'x' || e.key === 'X') {
+      if (questsOpen || autopsyOpen || settingsOpen) return;
+
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && key === 'z') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('protocol:undo'));
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (key === 'x') {
         setState((prev) => ({ ...prev, xrayOn: !prev.xrayOn }));
+      } else if (key === 'h') {
+        window.dispatchEvent(new CustomEvent('protocol:hint'));
+      } else if (key === 'r') {
+        window.dispatchEvent(new CustomEvent('protocol:reset'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [questsOpen, autopsyOpen, settingsOpen]);
 
   const awardXp = useCallback((amount) => {
     if (!amount) return;
@@ -97,6 +185,13 @@ export default function App() {
     setState((prev) => ({ ...prev, xrayOn: !prev.xrayOn }));
   }, []);
 
+  const toggleColorScheme = () => {
+    setState((prev) => ({
+      ...prev,
+      colorScheme: prev.colorScheme === 'light' ? 'dark' : 'light',
+    }));
+  };
+
   const cycleTheme = () => {
     const keys = Object.keys(BOARD_THEMES);
     const idx = keys.indexOf(state.boardTheme);
@@ -104,7 +199,7 @@ export default function App() {
     setState((prev) => ({ ...prev, boardTheme: next }));
   };
 
-  const { current: rank, next: nextRank } = useMemo(() => getRankForXp(state.xp), [state.xp]);
+  const { current: rank } = useMemo(() => getRankForXp(state.xp), [state.xp]);
   const multiplier = Math.min(3, 1 + Math.floor((state.streak || 0) / 2) * 0.5);
   const questCards = useMemo(() => getQuestCards(state.quests), [state.quests]);
   const claimableCount = questCards.filter((q) => q.completed && !q.claimed).length;
@@ -112,183 +207,125 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Sleek Cyber-Tactical Top HUD */}
-      <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-[#070a10]/85 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Brand + Rank */}
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-500 flex items-center justify-center shadow-[0_0_20px_rgba(34,211,238,0.35)]">
-              <Shield className="w-5 h-5 text-slate-950 stroke-[2.5]" />
+      {/* Floating Liquid Glass Navigation Capsule */}
+      <header className="sticky top-0 z-50 px-3 sm:px-6 pt-2.5 sm:pt-3 pb-1.5 pointer-events-none">
+        <div className="liquid-glass pointer-events-auto max-w-6xl mx-auto rounded-[24px] xl:rounded-full px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Identity + Rank/XP */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center shrink-0">
+              <Shield className="w-4 h-4 stroke-[2.2]" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="font-display font-bold text-sm sm:text-base tracking-wide text-white">
+                <h1 className="font-display font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] truncate">
                   CHECKMATE PROTOCOL
                 </h1>
                 {xpPop && (
                   <span
                     key={xpPop.id}
-                    className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-[11px] font-mono-num font-bold text-emerald-300 animate-bounce"
+                    className="px-2 py-0.5 rounded-full bg-[var(--success-tint)] text-[var(--success-text)] text-[11px] font-mono-num font-semibold"
                   >
-                    +{xpPop.amount} XP
+                    +{xpPop.amount}
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className={`font-semibold ${rank.color}`}>{rank.name}</span>
-                <span className="text-slate-600">·</span>
-                <span className="font-mono-num text-slate-300">{state.xp} XP</span>
-                {nextRank && (
-                  <div className="hidden sm:block w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-cyan-400"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(((state.xp - rank.minXp) / (nextRank.minXp - rank.minXp)) * 100)
-                        )}%`,
-                      }}
-                    />
-                  </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                <span className={`font-medium truncate ${rank.color}`}>{rank.name}</span>
+                <span>·</span>
+                <span className="font-mono-num text-[var(--text-primary)] font-medium">
+                  {state.xp} XP
+                </span>
+                {state.streak >= 2 && (
+                  <>
+                    <span>·</span>
+                    <span className="font-mono-num text-[var(--warning-text)] inline-flex items-center gap-0.5 font-medium">
+                      <Flame className="w-3 h-3" /> {multiplier.toFixed(1)}x
+                    </span>
+                  </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Primary Navigation Tabs */}
-          <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-900/90 p-1 border border-slate-800 order-3 xl:order-2 w-full xl:w-auto justify-center">
-            <button
-              type="button"
-              onClick={() => setMode('campaign')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'campaign'
-                  ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Swords className="w-3.5 h-3.5" />
-              <span>Campaign</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('openings')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'openings'
-                  ? 'bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.3)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Openings</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('master')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'master'
-                  ? 'bg-indigo-400 text-slate-950 shadow-[0_0_16px_rgba(129,140,248,0.35)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Master Plan</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('sparring')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'sparring'
-                  ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" />
-              <span>Sparring</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('dna')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'dna'
-                  ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>Radar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('blitz')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                mode === 'blitz'
-                  ? 'bg-amber-400 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
-                  : 'text-amber-300 hover:text-amber-200'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5" />
-              <span>Blitz 3m</span>
-            </button>
+          {/* Primary Segmented Control */}
+          <nav
+            aria-label="Primary Modes"
+            className="order-3 xl:order-2 w-full xl:w-auto grid grid-cols-3 sm:inline-flex items-center gap-1 matte-inset rounded-[20px] sm:rounded-full p-1"
+          >
+            {NAV_MODES.map((item) => {
+              const Icon = item.icon;
+              const active = mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMode(item.id)}
+                  className={`min-h-[44px] px-2.5 sm:px-3.5 rounded-[14px] sm:rounded-full text-xs font-medium flex items-center justify-center gap-1.5 spring-transition transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[var(--accent)] text-white shadow-sm'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
-          {/* Combo Flame, Autopsy, Quests, Theme, Broadcast, Audio */}
-          <div className="flex items-center gap-1.5 order-2 xl:order-3">
-            {/* PGN Autopsy Button */}
+          {/* Compact Floating Utilities */}
+          <div className="flex flex-wrap items-center gap-1 order-2 xl:order-3">
             <button
               type="button"
               onClick={() => setAutopsyOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 hover:border-rose-300 text-xs font-semibold text-rose-200 flex items-center gap-1.5 cursor-pointer"
-              title="Paste PGN or FEN to turn blunders into Boss Fights"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 spring-transition transition-colors cursor-pointer"
+              title="Open PGN Autopsy Sheet"
+              aria-label="Autopsy"
             >
-              <FileSearch className="w-3.5 h-3.5 text-rose-300" />
+              <FileSearch className="w-4 h-4 text-[var(--danger-text)]" />
               <span className="hidden sm:inline">Autopsy</span>
             </button>
-            {/* Combo Multiplier Pill */}
-            <div
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono-num font-bold flex items-center gap-1 ${
-                state.streak >= 2
-                  ? 'bg-amber-500/18 border-amber-400/50 text-amber-300'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-400'
-              }`}
-              title="Consecutive accurate moves multiply XP up to 3.0x"
-            >
-              <Flame
-                className={`w-3.5 h-3.5 ${
-                  state.streak >= 2 ? 'text-amber-400 animate-flame' : 'text-slate-500'
-                }`}
-              />
-              <span>{multiplier.toFixed(1)}x</span>
-            </div>
 
-            {/* Quests Button */}
             <button
               type="button"
               onClick={() => setQuestsOpen(true)}
-              className="relative px-2.5 py-1.5 rounded-xl bg-slate-900/85 border border-slate-700/70 hover:border-amber-400/50 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              className="relative min-h-[44px] min-w-[44px] px-3 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 spring-transition transition-colors cursor-pointer"
+              title="Rank Ladder & Daily Quests"
+              aria-label="Quests"
             >
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">Quests</span>
+              <Trophy className="w-4 h-4 text-[var(--warning-text)]" />
+              <span className="hidden lg:inline">Quests</span>
               {claimableCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[10px] font-bold flex items-center justify-center">
+                <span className="w-4 h-4 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono-num font-bold flex items-center justify-center">
                   {claimableCount}
                 </span>
               )}
             </button>
 
-            {/* Theme Switcher */}
             <button
               type="button"
               onClick={cycleTheme}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-900/85 border border-slate-700/70 hover:border-cyan-400/50 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
-              title={`Theme: ${activeTheme.name} (Click to switch)`}
+              className="min-h-[44px] min-w-[44px] px-2.5 rounded-full matte-inset hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              title={`Board Theme: ${activeTheme.name}`}
+              aria-label={`Switch board theme (${activeTheme.name})`}
             >
-              <Palette className="w-3.5 h-3.5 text-cyan-300" />
-              <span className="hidden md:inline">
-                {activeTheme.id === 'walnut' ? 'Walnut' : activeTheme.name.split(' ')[0]}
-              </span>
+              <Palette className="w-4 h-4 text-[var(--accent-text)]" />
             </button>
 
-            {/* Esports Broadcast Voice Toggle */}
+            <button
+              type="button"
+              onClick={toggleColorScheme}
+              className="min-h-[44px] min-w-[44px] rounded-full matte-inset hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors"
+              title={colorScheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={colorScheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {colorScheme === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -302,34 +339,52 @@ export default function App() {
                   return { ...prev, broadcastOn: nextOn };
                 });
               }}
-              className={`px-2 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer spring-transition transition-all ${
                 state.broadcastOn && !state.muted
-                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
-                  : 'bg-slate-900/85 border-slate-700/70 text-slate-300 hover:border-rose-400/40'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'matte-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
-              title="Esports Broadcast Mode (Web Speech API Voice Callouts)"
+              title="Esports Broadcast Audio"
               aria-label="Toggle Esports Broadcast Audio"
+              aria-pressed={Boolean(state.broadcastOn && !state.muted)}
             >
-              <Radio className="w-3.5 h-3.5" />
+              <Radio className="w-4 h-4" />
               <span className="hidden md:inline">{state.broadcastOn ? 'Cast ON' : 'Cast'}</span>
             </button>
 
-            {/* Audio Mute */}
             <button
               type="button"
               onClick={() => setState((prev) => ({ ...prev, muted: !prev.muted }))}
-              className="p-2 rounded-xl bg-slate-900/85 border border-slate-700/70 hover:border-slate-500 text-slate-300 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-full matte-inset hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors"
               aria-label={state.muted ? 'Unmute audio' : 'Mute audio'}
-              title={state.muted ? 'Unmute Synth FX' : 'Mute Synth FX'}
+              title={state.muted ? 'Unmute Sound' : 'Mute Sound'}
             >
-              {state.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
+              {state.muted ? (
+                <VolumeX className="w-4 h-4 text-[var(--danger-text)]" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[var(--accent-text)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className={`min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer spring-transition transition-colors ${
+                settingsOpen
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'matte-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+              aria-label="Settings and Backup"
+              title="Settings, Offline Status & JSON Backup"
+            >
+              <Settings className="w-4 h-4" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Stage */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 sm:py-4">
+      {/* Calm Board-First Main Canvas */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 pt-2 pb-10">
         {mode === 'campaign' && (
           <CampaignView
             state={state}
@@ -400,6 +455,46 @@ export default function App() {
         )}
       </main>
 
+      {/* Non-Intrusive Offline & SW Update Liquid Glass Toasts */}
+      {(!isOnline && !offlineNoticeDismissed) || updateAvailable ? (
+        <div className="fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-24px)]">
+          {!isOnline && !offlineNoticeDismissed && (
+            <div
+              role="status"
+              className="liquid-glass pointer-events-auto rounded-full pl-3.5 pr-1 py-1 flex items-center gap-1.5 text-xs text-[var(--text-primary)] animate-sheet-up"
+            >
+              <WifiOff className="w-3.5 h-3.5 text-[var(--warning-text)] shrink-0" />
+              <span>Offline · Saved Locally</span>
+              <button
+                type="button"
+                onClick={() => setOfflineNoticeDismissed(true)}
+                aria-label="Dismiss offline notice"
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] flex items-center justify-center cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {updateAvailable && (
+            <div
+              role="status"
+              className="liquid-glass pointer-events-auto rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-3 text-xs text-[var(--text-primary)] animate-sheet-up"
+            >
+              <span className="font-medium">Update Available</span>
+              <button
+                type="button"
+                onClick={() => applyServiceWorkerUpdate(swRegistration)}
+                className="min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reload</span>
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+
       <QuestsModal
         isOpen={questsOpen}
         onClose={() => setQuestsOpen(false)}
@@ -416,6 +511,22 @@ export default function App() {
         onToggleXray={toggleXray}
         onAwardXp={awardXp}
         onLogBlunder={logBlunder}
+      />
+
+      <SettingsSheet
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        state={state}
+        setState={setState}
+        storageInfo={storageInfo}
+        isOnline={isOnline}
+        offlineReady={offlineReady}
+        updateAvailable={updateAvailable}
+        swRegistration={swRegistration}
+        onUpdateFound={(reg) => {
+          setSwRegistration(reg);
+          setUpdateAvailable(true);
+        }}
       />
     </div>
   );
