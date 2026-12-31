@@ -1,0 +1,233 @@
+export const RANKS = [
+  { name: 'Pawn', minXp: 0, badge: 'RANK I', color: 'text-slate-300', ring: 'border-slate-500/40' },
+  { name: 'Street Tactician', minXp: 250, badge: 'RANK II', color: 'text-cyan-300', ring: 'border-cyan-400/50' },
+  { name: 'Knight Commander', minXp: 750, badge: 'RANK III', color: 'text-emerald-300', ring: 'border-emerald-400/50' },
+  { name: 'Positional Architect', minXp: 1500, badge: 'RANK IV', color: 'text-amber-300', ring: 'border-amber-400/50' },
+  { name: 'Grandmaster', minXp: 3000, badge: 'RANK V', color: 'text-rose-300', ring: 'border-rose-400/60' },
+];
+
+export const BOARD_THEMES = {
+  midnight: {
+    id: 'midnight',
+    name: 'Midnight Slate',
+    light: '#334155',
+    dark: '#161e2e',
+    coordLight: '#94a3b8',
+    coordDark: '#64748b',
+    border: 'border-cyan-500/25',
+    lastMove: 'rgba(34, 211, 238, 0.25)',
+    selected: 'rgba(34, 211, 238, 0.42)',
+  },
+  walnut: {
+    id: 'walnut',
+    name: 'Warm Walnut',
+    light: '#c9a679',
+    dark: '#7c5338',
+    coordLight: '#6b4226',
+    coordDark: '#e2c79d',
+    border: 'border-amber-500/30',
+    lastMove: 'rgba(245, 158, 11, 0.34)',
+    selected: 'rgba(251, 191, 36, 0.48)',
+  },
+  neon: {
+    id: 'neon',
+    name: 'Neon Glass',
+    light: '#243154',
+    dark: '#0f1629',
+    coordLight: '#818cf8',
+    coordDark: '#4f46e5',
+    border: 'border-indigo-400/40',
+    lastMove: 'rgba(168, 85, 247, 0.34)',
+    selected: 'rgba(34, 211, 238, 0.45)',
+  },
+};
+
+export const SPARRING_BOTS = [
+  {
+    id: 'blaze',
+    name: 'Blaze',
+    title: 'The Reckless Attacker',
+    elo: 750,
+    skillLevel: 2,
+    depth: 4,
+    movetime: 250,
+    personality: 'reckless',
+    accent: 'rose',
+    tagline: 'Flings flank pawns at your King and neglects development.',
+    blindSpot: 'Leaves the center wide open and forgets King shelter—counterattack down the middle!',
+    recommendedStartFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    taunts: {
+      opening: "Pushing pawns straight at your King—let's see if you flinch!",
+      capture: 'Blood on the board! Hope you checked your back rank.',
+      check: 'Duck! Here comes the heat!',
+      blundered: 'Wait—why is my center collapsing already?!',
+    },
+    events: {
+      lostQueen: 'WAIT—MY QUEEN?! Who even watches the back diagonal?!',
+      lostRook: 'Okay, keep the Rook—I’m still throwing everything at your King!',
+      pinned: 'Ugh, pinned to my own King! Stop freezing my attackers!',
+      playerHungHeavy: 'HAHAHA! You left a whole heavy piece completely naked!',
+      survivedCheck: 'Nice check—missed me! Now watch my counter-rush!',
+      playerChecked: 'Right in the face! Keep coming at me, I dare you!',
+    },
+  },
+  {
+    id: 'bastion',
+    name: 'Bastion',
+    title: 'The Boring Wall',
+    elo: 1100,
+    skillLevel: 5,
+    depth: 6,
+    movetime: 320,
+    personality: 'wall',
+    accent: 'emerald',
+    tagline: 'Builds passive pawn shells and refuses to take risks.',
+    blindSpot: 'Surrenders central outposts and square control—crush him with Pawn Breaks & Outposts!',
+    recommendedStartFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    taunts: {
+      opening: 'Go ahead, try to crack my fortress. I can wait all day.',
+      capture: 'One piece off the board, ten more guarding the gates.',
+      check: 'Just poking out from behind the barricade.',
+      blundered: 'Ugh—you wedged straight into my weak squares!',
+    },
+    events: {
+      lostQueen: 'No! My Queen was supposed to be behind the wall!',
+      lostRook: 'A Rook down… fine, I still have three pawn chains left.',
+      pinned: 'Frozen behind my own pawns—how did you slice through?!',
+      playerHungHeavy: 'Patience always wins—you just gifted me a free heavy piece!',
+      survivedCheck: 'Harmless check. The barricade holds firm.',
+      playerChecked: 'Pokey check… let’s see if you can actually crack my shell.',
+    },
+  },
+  {
+    id: 'mirage',
+    name: 'Mirage',
+    title: 'The Trickster',
+    elo: 1350,
+    skillLevel: 8,
+    depth: 8,
+    movetime: 380,
+    personality: 'trickster',
+    accent: 'amber',
+    tagline: 'Baits cheap Knight forks and early Queen raids.',
+    blindSpot: 'Overreaches without protection—ask "What does Mirage want?" and punish with Prophylaxis!',
+    recommendedStartFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    taunts: {
+      opening: 'Careful where you step—every square has a hidden tripwire.',
+      capture: 'Walked right into that one, didn’t you?',
+      check: 'Surprise check! Look closely at your loose pieces.',
+      blundered: 'Hey! You weren’t supposed to spot that defense!',
+    },
+    events: {
+      lostQueen: 'Okay, okay—you read my Queen decoy and countered harder!',
+      lostRook: 'Wait, that Rook wasn’t supposed to be bait! Nice catch…',
+      pinned: 'Caught in my own pin trap?! Touché, tactician.',
+      playerHungHeavy: 'YOINK! You fell straight into the loose-piece trap!',
+      survivedCheck: 'Slick check, but my King slipped right out of your net!',
+      playerChecked: 'Careful—checks against me usually trigger a counter-trick.',
+    },
+  },
+  {
+    id: 'anvil',
+    name: 'Anvil',
+    title: 'The Endgame Grinder',
+    elo: 1600,
+    skillLevel: 12,
+    depth: 10,
+    movetime: 450,
+    personality: 'grinder',
+    accent: 'indigo',
+    tagline: 'Trades Queens early and squeezes tiny endgame edges.',
+    blindSpot: 'Accepts passive Rooks early—dominate open files, 7th rank, and King opposition!',
+    recommendedStartFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    taunts: {
+      opening: 'Let’s strip the Queens off and see who actually knows endgames.',
+      capture: 'One step closer to a cold, clinical endgame.',
+      check: 'Tightening the screws—nowhere safe to hide.',
+      blundered: 'Your King just outflanked mine—impressive precision!',
+    },
+    events: {
+      lostQueen: 'You traded my Queen for NOTHING?! That ruins my endgame math!',
+      lostRook: 'Losing a Rook hurts… now I have to grind doubly hard.',
+      pinned: 'Absolute pin—textbook geometric exploitation. Well played.',
+      playerHungHeavy: 'Thank you. An extra heavy piece makes the endgame trivial.',
+      survivedCheck: 'Check neutralized. Back to squeezing the position.',
+      playerChecked: 'Forcing check noted—staying calm and calculating.',
+    },
+  },
+  {
+    id: 'echo',
+    name: 'Echo',
+    title: 'The Mirror (GM Shadow)',
+    elo: 1950,
+    skillLevel: 18,
+    depth: 13,
+    movetime: 650,
+    personality: 'gm',
+    accent: 'cyan',
+    tagline: 'Full Stockfish-19 tactical precision that punishes every slip.',
+    blindSpot: 'Demands concrete calculation, prophylactic awareness, and fearless initiative.',
+    recommendedStartFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    taunts: {
+      opening: 'Stockfish-19 protocol online. Show me your cleanest plan.',
+      capture: 'Calculated and converted.',
+      check: 'Forcing line initiated.',
+      blundered: 'Strong find—you matched top-engine accuracy!',
+    },
+    events: {
+      lostQueen: 'Critical eval swing! You spotted an engine-level Queen win.',
+      lostRook: 'Rook lost—recalculating defensive fortress resources.',
+      pinned: 'Pin detected—my coordination just took a heavy hit.',
+      playerHungHeavy: 'Precision punishment: undefended material acquired.',
+      survivedCheck: 'Check parried cleanly. Initiative still contested.',
+      playerChecked: 'Sharp forcing move—evaluating best defensive line.',
+    },
+  },
+];
+
+export const DAILY_QUEST_TEMPLATES = [
+  {
+    id: 'q_no_reveal',
+    title: 'Sharp Eye',
+    description: 'Solve 3 campaign missions without using Hint Reveal',
+    target: 3,
+    rewardXp: 120,
+    metric: 'cleanSolves',
+  },
+  {
+    id: 'q_xray',
+    title: 'X-Ray Visionary',
+    description: 'Solve 2 missions with X-Ray Threat Mode toggled on',
+    target: 2,
+    rewardXp: 90,
+    metric: 'xraySolves',
+  },
+  {
+    id: 'q_sparring',
+    title: 'Sparring Grit',
+    description: 'Play 10 moves against any Coach Sparring personality',
+    target: 10,
+    rewardXp: 100,
+    metric: 'sparringMoves',
+  },
+  {
+    id: 'q_nemesis',
+    title: 'Nemesis Slayer',
+    description: 'Complete 2 Nemesis Drills in the Blunder DNA Lab',
+    target: 2,
+    rewardXp: 140,
+    metric: 'nemesisSolves',
+  },
+];
+
+export function getRankForXp(xp) {
+  let current = RANKS[0];
+  let next = RANKS[1];
+  for (let i = 0; i < RANKS.length; i++) {
+    if (xp >= RANKS[i].minXp) {
+      current = RANKS[i];
+      next = RANKS[i + 1] || null;
+    }
+  }
+  return { current, next };
+}
