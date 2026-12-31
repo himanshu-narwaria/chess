@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   Bot,
+  Compass,
   FileSearch,
   Flame,
   Palette,
+  Radio,
   Shield,
   Swords,
   Trophy,
@@ -15,7 +18,10 @@ import {
 import { BOARD_THEMES, getRankForXp } from './data/sparringData';
 import { getQuestCards, loadState, saveState } from './utils/storage';
 import { soundEngine } from './utils/soundEngine';
+import { broadcastEngine } from './utils/broadcastEngine';
 import { CampaignView } from './components/CampaignView';
+import { OpeningSurvivalView } from './components/OpeningSurvivalView';
+import { MasterPlanView } from './components/MasterPlanView';
 import { SparringView } from './components/SparringView';
 import { DnaLabView } from './components/DnaLabView';
 import { BlitzGauntletView } from './components/BlitzGauntletView';
@@ -24,7 +30,7 @@ import { PgnAutopsyModal } from './components/PgnAutopsyModal';
 
 export default function App() {
   const [state, setState] = useState(() => loadState());
-  const [mode, setMode] = useState('campaign'); // 'campaign' | 'sparring' | 'dna' | 'blitz'
+  const [mode, setMode] = useState('campaign'); // 'campaign' | 'openings' | 'master' | 'sparring' | 'dna' | 'blitz'
   const [questsOpen, setQuestsOpen] = useState(false);
   const [autopsyOpen, setAutopsyOpen] = useState(false);
   const [xpPop, setXpPop] = useState(null);
@@ -32,6 +38,8 @@ export default function App() {
   useEffect(() => {
     saveState(state);
     soundEngine.setMuted(state.muted);
+    broadcastEngine.setEnabled(state.broadcastOn);
+    broadcastEngine.setMuted(state.muted);
   }, [state]);
 
   // Global keyboard shortcut 'X' for X-Ray Threat Mode
@@ -148,11 +156,11 @@ export default function App() {
           </div>
 
           {/* Primary Navigation Tabs */}
-          <nav className="flex items-center gap-1 rounded-xl bg-slate-900/90 p-1 border border-slate-800 order-3 lg:order-2 w-full lg:w-auto justify-center">
+          <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-900/90 p-1 border border-slate-800 order-3 xl:order-2 w-full xl:w-auto justify-center">
             <button
               type="button"
               onClick={() => setMode('campaign')}
-              className={`flex-1 lg:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'campaign'
                   ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                   : 'text-slate-300 hover:text-white'
@@ -163,8 +171,32 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setMode('openings')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mode === 'openings'
+                  ? 'bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.3)]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Openings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('master')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mode === 'master'
+                  ? 'bg-indigo-400 text-slate-950 shadow-[0_0_16px_rgba(129,140,248,0.35)]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Master Plan</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('sparring')}
-              className={`flex-1 lg:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'sparring'
                   ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                   : 'text-slate-300 hover:text-white'
@@ -176,19 +208,19 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMode('dna')}
-              className={`flex-1 lg:flex-initial px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'dna'
                   ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              <span>DNA Lab</span>
+              <span>Radar</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('blitz')}
-              className={`flex-1 lg:flex-initial px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'blitz'
                   ? 'bg-amber-400 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
                   : 'text-amber-300 hover:text-amber-200'
@@ -199,8 +231,8 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Combo Flame, Autopsy, Quests, Theme, Audio */}
-          <div className="flex items-center gap-1.5 order-2 lg:order-3">
+          {/* Combo Flame, Autopsy, Quests, Theme, Broadcast, Audio */}
+          <div className="flex items-center gap-1.5 order-2 xl:order-3">
             {/* PGN Autopsy Button */}
             <button
               type="button"
@@ -256,6 +288,32 @@ export default function App() {
               </span>
             </button>
 
+            {/* Esports Broadcast Voice Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setState((prev) => {
+                  const nextOn = !prev.broadcastOn;
+                  if (nextOn) {
+                    broadcastEngine.setEnabled(true);
+                    broadcastEngine.setMuted(prev.muted);
+                    broadcastEngine.speak('Esports broadcast commentary online.', { priority: true });
+                  }
+                  return { ...prev, broadcastOn: nextOn };
+                });
+              }}
+              className={`px-2 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                state.broadcastOn && !state.muted
+                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                  : 'bg-slate-900/85 border-slate-700/70 text-slate-300 hover:border-rose-400/40'
+              }`}
+              title="Esports Broadcast Mode (Web Speech API Voice Callouts)"
+              aria-label="Toggle Esports Broadcast Audio"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{state.broadcastOn ? 'Cast ON' : 'Cast'}</span>
+            </button>
+
             {/* Audio Mute */}
             <button
               type="button"
@@ -282,6 +340,29 @@ export default function App() {
             onAwardXp={awardXp}
             onLogBlunder={logBlunder}
             onIncrementQuest={incrementQuest}
+          />
+        )}
+
+        {mode === 'openings' && (
+          <OpeningSurvivalView
+            state={state}
+            setState={setState}
+            boardTheme={state.boardTheme}
+            xrayEnabled={state.xrayOn}
+            onToggleXray={toggleXray}
+            onAwardXp={awardXp}
+            onLogBlunder={logBlunder}
+          />
+        )}
+
+        {mode === 'master' && (
+          <MasterPlanView
+            state={state}
+            setState={setState}
+            boardTheme={state.boardTheme}
+            xrayEnabled={state.xrayOn}
+            onToggleXray={toggleXray}
+            onAwardXp={awardXp}
           />
         )}
 

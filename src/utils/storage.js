@@ -36,6 +36,7 @@ export function getDefaultState() {
     coachUnlockAll: false,
     boardTheme: 'midnight',
     muted: false,
+    broadcastOn: false,
     xrayOn: false,
     dna,
     quests: defaultQuests(),
@@ -48,6 +49,15 @@ export function getDefaultState() {
       bestScore: 0,
       bestTimeLeft: 0,
       runs: 0,
+    },
+    openingStats: {
+      masteredSystems: [],
+      survivalMoves: 0,
+    },
+    masterPlanStats: {
+      completed: [],
+      bestAvgScore: 0,
+      scoresById: {},
     },
   };
 }
@@ -87,6 +97,21 @@ export function loadState() {
       starsByMission: { ...(parsed.starsByMission || {}) },
       sparringStats: { ...base.sparringStats, ...(parsed.sparringStats || {}) },
       blitzStats: { ...base.blitzStats, ...(parsed.blitzStats || {}) },
+      openingStats: {
+        ...base.openingStats,
+        ...(parsed.openingStats || {}),
+        masteredSystems: Array.isArray(parsed.openingStats?.masteredSystems)
+          ? parsed.openingStats.masteredSystems
+          : [],
+      },
+      masterPlanStats: {
+        ...base.masterPlanStats,
+        ...(parsed.masterPlanStats || {}),
+        completed: Array.isArray(parsed.masterPlanStats?.completed)
+          ? parsed.masterPlanStats.completed
+          : [],
+        scoresById: { ...(parsed.masterPlanStats?.scoresById || {}) },
+      },
     };
   } catch {
     return getDefaultState();

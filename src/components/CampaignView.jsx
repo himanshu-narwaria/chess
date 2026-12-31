@@ -20,6 +20,7 @@ import { VictoryOverlay } from './VictoryOverlay';
 import { computeXRayAnalysis, translateMoveFeedback } from '../engine/chessAnalytics';
 import { stockfishBridge } from '../engine/stockfishBridge';
 import { soundEngine } from '../utils/soundEngine';
+import { broadcastEngine } from '../utils/broadcastEngine';
 
 export function CampaignView({
   state,
@@ -208,9 +209,11 @@ export function CampaignView({
       if (chess.isCheckmate()) {
         soundEngine.playCheck();
         triggerShake('heavy');
+        broadcastEngine.announceBreakthrough('Checkmate delivered! Absolute precision!');
       } else if (chess.isCheck()) {
         soundEngine.playCheck();
         triggerShake('light');
+        broadcastEngine.announceCheck();
       } else if (moveObj.captured) {
         soundEngine.playCapture();
         triggerShake('light');
@@ -219,6 +222,9 @@ export function CampaignView({
       }
 
       triggerCallout(expected.callout || 'SHARP!', 'cyan');
+      if (!chess.isCheck() && !expected.reply) {
+        broadcastEngine.announceBreakthrough(expected.feedback);
+      }
       setFeedback({ tone: 'good', text: expected.feedback });
 
       if (expected.reply) {
@@ -292,11 +298,14 @@ export function CampaignView({
     });
 
     if (refArrow) setRefutationArrow(refArrow);
+    const errText =
+      human.tone === 'blunder' || human.tone === 'inaccuracy'
+        ? human.headline
+        : `Not quite — ${moveObj.san} misses the strategic pulse. Watch the red threat and try again!`;
+    broadcastEngine.announceBlunder(errText);
     setFeedback({
       tone: 'danger',
-      text: human.tone === 'blunder' || human.tone === 'inaccuracy'
-        ? human.headline
-        : `Not quite — ${moveObj.san} misses the strategic pulse. Watch the red threat and try again!`,
+      text: errText,
     });
 
     // Smoothly rewind in slow motion after showing why it failed

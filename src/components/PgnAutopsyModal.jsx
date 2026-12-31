@@ -40,9 +40,34 @@ export function PgnAutopsyModal({
   const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
 
-  if (!isOpen) return null;
-
   const activeBlunder = result?.blunders?.[activeBlunderIdx] || null;
+
+  const xray = useMemo(
+    () => (isOpen && xrayEnabled && fen ? computeXRayAnalysis(fen) : null),
+    [isOpen, xrayEnabled, fen]
+  );
+
+  const arrows = useMemo(() => {
+    if (!isOpen || !activeBlunder) return [];
+    const list = [];
+    if (status === 'playing' && activeBlunder.playedFrom && activeBlunder.playedTo) {
+      list.push({
+        from: activeBlunder.playedFrom,
+        to: activeBlunder.playedTo,
+        color: 'red',
+      });
+    }
+    if (showRevealArrow) {
+      list.push({
+        from: activeBlunder.bestFrom,
+        to: activeBlunder.bestTo,
+        color: 'emerald',
+      });
+    }
+    return list;
+  }, [isOpen, activeBlunder, status, showRevealArrow]);
+
+  if (!isOpen) return null;
 
   const startRewriteFor = (blunder, idx) => {
     setActiveBlunderIdx(idx);
@@ -125,31 +150,6 @@ export function PgnAutopsyModal({
       setStatus('playing');
     }, 1100);
   };
-
-  const xray = useMemo(
-    () => (xrayEnabled && fen ? computeXRayAnalysis(fen) : null),
-    [xrayEnabled, fen]
-  );
-
-  const arrows = useMemo(() => {
-    if (!activeBlunder) return [];
-    const list = [];
-    if (status === 'playing' && activeBlunder.playedFrom && activeBlunder.playedTo) {
-      list.push({
-        from: activeBlunder.playedFrom,
-        to: activeBlunder.playedTo,
-        color: 'red',
-      });
-    }
-    if (showRevealArrow) {
-      list.push({
-        from: activeBlunder.bestFrom,
-        to: activeBlunder.bestTo,
-        color: 'emerald',
-      });
-    }
-    return list;
-  }, [activeBlunder, status, showRevealArrow]);
 
   return (
     <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">

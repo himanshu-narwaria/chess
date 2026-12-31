@@ -16,6 +16,7 @@ import { ChessBoard } from './ChessBoard';
 import { computeXRayAnalysis, formatHumanEval, translateMoveFeedback } from '../engine/chessAnalytics';
 import { stockfishBridge } from '../engine/stockfishBridge';
 import { soundEngine } from '../utils/soundEngine';
+import { broadcastEngine } from '../utils/broadcastEngine';
 
 export function SparringView({
   xrayEnabled,
@@ -260,6 +261,7 @@ export function SparringView({
     if (chess.isCheckmate() || chess.isCheck()) {
       soundEngine.playCheck();
       triggerShake('light');
+      broadcastEngine.announceCheck();
     } else if (moveObj.captured) {
       soundEngine.playCapture();
       triggerShake('light');
@@ -329,9 +331,11 @@ export function SparringView({
 
     if (human.tone === 'blunder') {
       triggerCallout('BLUNDER ALERT!', 'danger');
+      broadcastEngine.announceBlunder(human.headline);
       if (human.category) onLogBlunder(human.category);
     } else if (human.tone === 'brilliant') {
       triggerCallout('SHARP MOVE!', 'cyan');
+      broadcastEngine.announceBreakthrough(human.headline);
       onAwardXp(15);
     }
 

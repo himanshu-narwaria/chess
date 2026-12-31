@@ -13,6 +13,7 @@ import {
 import { MISSIONS } from '../data/campaignData';
 import { ChessBoard } from './ChessBoard';
 import { soundEngine } from '../utils/soundEngine';
+import { broadcastEngine } from '../utils/broadcastEngine';
 
 const BLITZ_DURATION_SEC = 180;
 
@@ -144,8 +145,10 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
       const nextFen = chess.fen();
       setFen(nextFen);
       setLastMove({ from: moveObj.from, to: moveObj.to });
-      if (chess.isCheck()) soundEngine.playCheck();
-      else if (moveObj.captured) soundEngine.playCapture();
+      if (chess.isCheck()) {
+        soundEngine.playCheck();
+        broadcastEngine.announceCheck();
+      } else if (moveObj.captured) soundEngine.playCapture();
       else soundEngine.playMove();
 
       if (expected.reply) {
@@ -199,6 +202,7 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
     setStreak(0);
     setSecondsLeft((s) => Math.max(0, s - 5));
     soundEngine.playDefeat();
+    broadcastEngine.announceBlunder('Five-second penalty—keep calculating!');
     setShakeType('heavy');
     setTimeout(() => setShakeType(null), 350);
     setCallout({ id: Date.now(), text: '-5s PENALTY!', tone: 'danger' });
