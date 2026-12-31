@@ -12,8 +12,8 @@ const launchExecutable = fs.existsSync(chromeExe)
 export default defineConfig({
   testDir: './tests',
   timeout: 30_000,
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: 4,
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4173/',

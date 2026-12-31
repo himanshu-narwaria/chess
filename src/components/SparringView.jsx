@@ -1,797 +1,468 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpDown, BellRing, ChartNoAxesColumn, Flag, Lightbulb, Plus, Undo2 } from 'lucide-react';
 import { Chess } from 'chess.js';
-import {
-  Bot,
-  Cpu,
-  Eye,
-  Lightbulb,
-  RotateCcw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Undo2,
-} from 'lucide-react';
 import { SPARRING_BOTS } from '../data/sparringData';
-import { ChessBoard } from './ChessBoard';
-import { FloatingControlPill } from './FloatingControlPill';
-import { InspectorSheet } from './InspectorSheet';
 import { computeXRayAnalysis, formatHumanEval, translateMoveFeedback } from '../engine/chessAnalytics';
+import { getMaterial, getResult, replayGame } from '../engine/game';
+import { winLoss, winPercent } from '../engine/gameReview';
 import { stockfishBridge } from '../engine/stockfishBridge';
-import { soundEngine } from '../utils/soundEngine';
 import { broadcastEngine } from '../utils/broadcastEngine';
+import { soundEngine } from '../utils/soundEngine';
+import { ChessBoard } from './ChessBoard';
+import { ChessPiece } from './ChessPiece';
+import { MenuRow, Message, PlayShell, ResultPanel } from './PlayShell';
+
+const PIECES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const RESULT_TITLES = { win: 'You won', loss: 'You lost', draw: 'Draw' };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Name, captured pieces and one status line. The same strip serves both players. */
+function PlayerStrip({ name, rating, line, captured, enemyColor, lead, live }) {
+  return (
+    <div className="flex items-center gap-3 min-h-[44px]">
+      <div className="flex-1 min-w-0">
+        <p className="text-[15px] font-semibold text-[var(--text-primary)] leading-tight">
+          {name}
+          {rating && <span className="ml-1.5 font-normal text-[var(--text-secondary)] font-mono-num">{rating}</span>}
+        </p>
+        {line && (
+          <p aria-live={live ? 'polite' : undefined} className="text-[13px] leading-tight text-[var(--text-secondary)] line-clamp-2">
+            {line}
+          </p>
+        )}
+      </div>
+      <div className="flex items-center shrink-0" aria-label={captured.length ? `${name} captured ${captured.length} pieces` : undefined}>
+        {captured.map((type, i) => (
+          <span key={i} className={`w-[18px] h-[18px] ${i > 0 ? (captured[i - 1] === type ? '-ml-[11px]' : '-ml-[4px]') : ''}`}>
+            <ChessPiece type={type} color={enemyColor} />
+          </span>
+        ))}
+        {lead > 0 && <span className="ml-1 text-[13px] font-mono-num text-[var(--text-secondary)]">+{lead}</span>}
+      </div>
+    </div>
+  );
+}
 
 export function SparringView({
-  xrayEnabled,
-  onToggleXray,
-  boardTheme,
+  state,
+  setState,
   onAwardXp,
   onLogBlunder,
   onIncrementQuest,
-  setState,
+  onRematch,
+  onNewGame,
+  onReview,
+  onBack,
 }) {
-  const [selectedBotId, setSelectedBotId] = useState('blaze');
-  const [playerColor, setPlayerColor] = useState('w');
-  const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
-  const [historySnapshots, setHistorySnapshots] = useState([]);
-  const [moveLog, setMoveLog] = useState([]);
-  const [lastMove, setLastMove] = useState(null);
+  const { game, xrayOn, showEval, blunderAlerts, boardTheme } = state;
+  const playerColor = game.color;
+  const botColor = playerColor === 'w' ? 'b' : 'w';
+  const bot = useMemo(() => SPARRING_BOTS.find((b) => b.id === game.botId), [game.botId]);
+  const result = game.result;
+
+  // One chess.js instance holds the full game, so repetition and undo stay correct
+  const chessRef = useRef(null);
+  if (!chessRef.current) chessRef.current = replayGame(game.moves);
+
+  const [history, setHistory] = useState(() => chessRef.current.history({ verbose: true }));
+  const [fen, setFen] = useState(() => chessRef.current.fen());
+  const [orientation, setOrientation] = useState(playerColor);
   const [thinking, setThinking] = useState(false);
-  const [engineMode, setEngineMode] = useState(stockfishBridge.mode);
   const [evalState, setEvalState] = useState({ cp: 0, mateIn: null });
-  const [coachFeed, setCoachFeed] = useState({
-    tone: 'neutral',
-    text: 'Follow your Opening Compass: control the center, develop pieces, and castle.',
-  });
-  const [botLine, setBotLine] = useState(SPARRING_BOTS[0].taunts.opening);
-  const [hintLevel, setHintLevel] = useState(0);
-  const [hintData, setHintData] = useState(null);
-  const [callout, setCallout] = useState(null);
-  const [shakeType, setShakeType] = useState(null);
-  const [gameOverText, setGameOverText] = useState(null);
-  const [swingBurst, setSwingBurst] = useState(null);
-  const [botReactionTone, setBotReactionTone] = useState('normal');
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [message, setMessage] = useState(null);
+  const [botLine, setBotLine] = useState(history.length ? null : bot.taunts.opening);
+  const [hint, setHint] = useState(null); // { from, to, question, reason, level }
+  const [confirmResign, setConfirmResign] = useState(false);
 
-  const bot = useMemo(
-    () => SPARRING_BOTS.find((b) => b.id === selectedBotId) || SPARRING_BOTS[0],
-    [selectedBotId]
-  );
+  // Bumping the turn id makes any engine reply still on its way stale
+  const turnRef = useRef(0);
+  const evalRef = useRef({ fen: null, promise: null });
+  const rewardedPlies = useRef(new Set());
+  const scoredRef = useRef(Boolean(result)); // a game counts once
 
-  const mountedRef = useRef(true);
-  const sessionRef = useRef(0);
-  const timersRef = useRef([]);
+  const lastMove = history[history.length - 1] || null;
+  const playerHasMoved = history.some((m) => m.color === playerColor);
+  const material = useMemo(() => getMaterial(fen), [fen]);
+  const xray = useMemo(() => (xrayOn ? computeXRayAnalysis(fen) : null), [fen, xrayOn]);
 
-  const clearTimers = () => {
-    for (const t of timersRef.current) clearTimeout(t);
-    timersRef.current = [];
-  };
-
-  useEffect(() => {
-    mountedRef.current = true;
-    const unsub = stockfishBridge.onStatusChange(({ mode }) => {
-      if (mountedRef.current) setEngineMode(mode);
-    });
-    stockfishBridge.init();
-    return () => {
-      mountedRef.current = false;
-      clearTimers();
-      unsub();
-    };
+  /** Shared by move feedback and hints, so asking for a hint is instant. */
+  const evaluatePosition = useCallback((position) => {
+    if (evalRef.current.fen !== position) {
+      evalRef.current = {
+        fen: position,
+        promise: stockfishBridge.analyze(position, { depth: 12, movetime: 260, skillLevel: 20, multiPv: 1 }),
+      };
+    }
+    return evalRef.current.promise;
   }, []);
 
-  const xray = useMemo(() => (xrayEnabled ? computeXRayAnalysis(fen) : null), [fen, xrayEnabled]);
+  const syncBoard = useCallback(() => {
+    const chess = chessRef.current;
+    setFen(chess.fen());
+    setHistory(chess.history({ verbose: true }));
+    setState((prev) => ({ ...prev, game: { ...prev.game, moves: chess.history() } }));
+  }, [setState]);
 
-  const triggerCallout = (text, tone = 'cyan') => {
-    setCallout({ id: Date.now() + Math.random(), text, tone });
-  };
-
-  const triggerShake = (type) => {
-    setShakeType(type);
-    timersRef.current.push(setTimeout(() => mountedRef.current && setShakeType(null), 320));
-  };
-
-  const updateEvalWithSwingCheck = useCallback(
-    (nextCp, nextMate, prevCp) => {
-      setEvalState({ cp: nextCp, mateIn: nextMate ?? null });
-      const mult = playerColor === 'w' ? 1 : -1;
-      const prevPlayerCp = (prevCp ?? 0) * mult;
-      const nextPlayerCp = (nextCp ?? 0) * mult;
-      const delta = nextPlayerCp - prevPlayerCp;
-
-      if (Math.abs(delta) >= 240 || (Math.abs(nextPlayerCp) >= 300 && Math.abs(prevPlayerCp) < 300)) {
-        soundEngine.playCrack();
-        setSwingBurst({
-          id: Date.now(),
-          side: nextPlayerCp >= 0 ? 'player' : 'rival',
-        });
-        timersRef.current.push(setTimeout(() => mountedRef.current && setSwingBurst(null), 850));
-      }
-    },
-    [playerColor]
-  );
-
-  const checkGameEnd = (chessObj) => {
-    if (!chessObj.isGameOver()) return false;
-    if (chessObj.isCheckmate()) {
-      const winner = chessObj.turn() === 'w' ? 'b' : 'w';
-      const playerWon = winner === playerColor;
-      setGameOverText(
-        playerWon
-          ? `Checkmate — you dismantled ${bot.name}.`
-          : `Checkmate — ${bot.name} caught your King.`
-      );
-      if (playerWon) {
+  const finishGame = useCallback(
+    (finalResult) => {
+      if (scoredRef.current) return;
+      scoredRef.current = true;
+      turnRef.current += 1;
+      setThinking(false);
+      setMessage(null);
+      setHint(null);
+      const { outcome } = finalResult;
+      if (outcome === 'win') {
         soundEngine.playVictory();
-        triggerCallout('Victory', 'cyan');
         onAwardXp(150);
-        setState((prev) => ({
-          ...prev,
-          sparringStats: {
-            ...prev.sparringStats,
-            gamesPlayed: prev.sparringStats.gamesPlayed + 1,
-            wins: prev.sparringStats.wins + 1,
-          },
-        }));
-      } else {
+      } else if (outcome === 'loss') {
         soundEngine.playDefeat();
       }
-      return true;
-    }
-    setGameOverText('Game drawn — stalemate or insufficient material.');
-    return true;
-  };
-
-  const runBotMove = async (
-    currentFen,
-    activeBot,
-    prevEvalCp,
-    colorOverride = playerColor,
-    sid = sessionRef.current,
-    startedAt = Date.now()
-  ) => {
-    setThinking(true);
-    const botWasInCheck = new Chess(currentFen).isCheck();
-    const minThinkMs = 820 + Math.min(350, Math.max(0, Math.round((activeBot.elo - 700) * 0.25)));
-    try {
-      const res = await stockfishBridge.analyze(currentFen, {
-        depth: activeBot.depth,
-        movetime: activeBot.movetime,
-        skillLevel: activeBot.skillLevel,
-        multiPv: 3,
-        personality: activeBot.personality,
+      setState((prev) => {
+        const stats = prev.sparringStats;
+        const tally = { win: 'wins', loss: 'losses', draw: 'draws' }[outcome];
+        return {
+          ...prev,
+          game: { ...prev.game, result: finalResult },
+          sparringStats: {
+            ...stats,
+            gamesPlayed: stats.gamesPlayed + 1,
+            [tally]: stats[tally] + 1,
+            beaten: outcome === 'win' && !stats.beaten.includes(bot.id) ? [...stats.beaten, bot.id] : stats.beaten,
+          },
+        };
       });
-
-      const remainingWait = Math.max(0, minThinkMs - (Date.now() - startedAt));
-      if (remainingWait > 0) {
-        await new Promise((resolve) => {
-          timersRef.current.push(setTimeout(resolve, remainingWait));
-        });
-      }
-
-      if (!mountedRef.current || sessionRef.current !== sid) return;
-      const chess = new Chess(currentFen);
-      if (chess.isGameOver() || !res.bestMove) {
-        setThinking(false);
-        return;
-      }
-
-      let chosenUci = res.bestMove;
-      if (activeBot.elo <= 1100 && res.candidates.length >= 2 && Math.random() < 0.28) {
-        const alt = res.candidates[1];
-        if (alt && Math.abs((alt.score ?? 0) - (res.evalCp ?? 0)) < 110) {
-          chosenUci = alt.uci;
-        }
-      }
-
-      const moveObj = chess.move({
-        from: chosenUci.slice(0, 2),
-        to: chosenUci.slice(2, 4),
-        promotion: chosenUci.length > 4 ? chosenUci[4] : undefined,
-      });
-
-      if (moveObj) {
-        const nextFen = chess.fen();
-        setFen(nextFen);
-        setLastMove({ from: moveObj.from, to: moveObj.to, san: moveObj.san });
-        setMoveLog((prev) => [...prev, moveObj.san]);
-        updateEvalWithSwingCheck(res.evalCp ?? prevEvalCp, res.mateIn ?? null, prevEvalCp);
-
-        const afterBotXray = computeXRayAnalysis(nextFen);
-        const oppHanging = afterBotXray.undefended.find(
-          (u) => u.color !== colorOverride && u.severity === 'critical'
-        );
-        const playerHungHeavy = afterBotXray.undefended.find(
-          (u) => u.color === colorOverride && u.severity === 'critical' && (u.type === 'q' || u.type === 'r')
-        );
-
-        if (chess.isCheck()) {
-          soundEngine.playCheck();
-          triggerShake('light');
-          setBotReactionTone('taunt');
-          setBotLine(activeBot.taunts.check);
-        } else if (playerHungHeavy && activeBot.events?.playerHungHeavy) {
-          soundEngine.playCapture();
-          setBotReactionTone('taunt');
-          setBotLine(activeBot.events.playerHungHeavy);
-        } else if (botWasInCheck && activeBot.events?.survivedCheck) {
-          soundEngine.playMove();
-          setBotReactionTone('taunt');
-          setBotLine(activeBot.events.survivedCheck);
-        } else if (moveObj.captured) {
-          soundEngine.playCapture();
-          setBotReactionTone('taunt');
-          setBotLine(activeBot.taunts.capture);
-        } else {
-          soundEngine.playMove();
-          setBotReactionTone('normal');
-        }
-
-        if (oppHanging) {
-          setBotReactionTone('shocked');
-          setBotLine(activeBot.taunts.blundered);
-          setCoachFeed({
-            tone: 'great',
-            text: `${activeBot.name} left a piece exposed on ${oppHanging.square} — punish it.`,
-          });
-        }
-
-        checkGameEnd(chess);
-      }
-    } finally {
-      if (mountedRef.current && sessionRef.current === sid) setThinking(false);
-    }
-  };
-
-  const startNewGame = useCallback(
-    (botId = selectedBotId, color = playerColor) => {
-      clearTimers();
-      const sid = ++sessionRef.current;
-      const chosenBot = SPARRING_BOTS.find((b) => b.id === botId) || SPARRING_BOTS[0];
-      const initialFen = chosenBot.recommendedStartFen;
-      setSelectedBotId(botId);
-      setPlayerColor(color);
-      setFen(initialFen);
-      setHistorySnapshots([]);
-      setMoveLog([]);
-      setLastMove(null);
-      setThinking(false);
-      setEvalState({ cp: 0, mateIn: null });
-      setHintLevel(0);
-      setHintData(null);
-      setGameOverText(null);
-      setSwingBurst(null);
-      setBotReactionTone('normal');
-      setBotLine(chosenBot.taunts.opening);
-      setCoachFeed({
-        tone: 'neutral',
-        text: `Scout report on ${chosenBot.name}: ${chosenBot.blindSpot}`,
-      });
-      setInspectorOpen(false);
-
-      if (color === 'b') {
-        runBotMove(initialFen, chosenBot, 0, color, sid);
-      }
     },
-    [selectedBotId, playerColor]
+    [bot.id, onAwardXp, setState]
   );
 
-  const handleMoveAttempt = async ({ from, to, promotion }) => {
-    if (thinking || gameOverText) return;
+  const playMoveSound = (move) => {
+    if (chessRef.current.isCheck()) soundEngine.playCheck();
+    else if (move.captured) soundEngine.playCapture();
+    else soundEngine.playMove();
+  };
 
-    const chess = new Chess(fen);
-    if (chess.turn() !== playerColor) return;
+  const playBotTurn = async (turnId, startedAt = Date.now()) => {
+    const chess = chessRef.current;
+    const wasInCheck = chess.isCheck();
+    const minThinkMs = 820 + Math.min(350, Math.max(0, Math.round((bot.elo - 700) * 0.25)));
+    setThinking(true);
 
-    const sid = sessionRef.current;
-    const turnStartedAt = Date.now();
-    const prevSnapshot = { fen, evalCp: evalState.cp, lastMove, moveCount: moveLog.length };
-    let moveObj;
+    const res = await stockfishBridge.analyze(chess.fen(), {
+      depth: bot.depth,
+      movetime: bot.movetime,
+      skillLevel: bot.skillLevel,
+      multiPv: 3,
+      personality: bot.personality,
+    });
+    await sleep(Math.max(0, minThinkMs - (Date.now() - startedAt)));
+    if (turnRef.current !== turnId) return;
+    setThinking(false);
+
+    // No answer from the engine must not leave the game stuck on the rival's turn
+    let uci = res.bestMove || chess.moves({ verbose: true })[0].lan;
+    const second = res.candidates?.[1];
+    if (bot.elo <= 1100 && second && Math.random() < 0.28 && Math.abs((second.score ?? 0) - (res.evalCp ?? 0)) < 110) {
+      uci = second.uci;
+    }
+    const move = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    syncBoard();
+    playMoveSound(move);
+
+    const { undefended } = computeXRayAnalysis(chess.fen());
+    const botHanging = undefended.find((u) => u.color === botColor && u.severity === 'critical' && u.type !== 'p');
+    const playerHanging = undefended.find(
+      (u) => u.color === playerColor && u.severity === 'critical' && (u.type === 'q' || u.type === 'r')
+    );
+    if (botHanging) setBotLine(bot.taunts.blundered);
+    else if (chess.isCheck()) setBotLine(bot.taunts.check);
+    else if (playerHanging) setBotLine(bot.events.playerHungHeavy);
+    else if (wasInCheck) setBotLine(bot.events.survivedCheck);
+    else if (move.captured) setBotLine(bot.taunts.capture);
+
+    const ended = getResult(chess, playerColor);
+    if (ended) finishGame(ended);
+  };
+
+  // Resume: let the rival reply, or settle a game that ended as the app closed
+  useEffect(() => {
+    stockfishBridge.init();
+    const chess = chessRef.current;
+    if (!result) {
+      const ended = getResult(chess, playerColor);
+      if (ended) finishGame(ended);
+      else if (chess.turn() === botColor) playBotTurn(++turnRef.current);
+    }
+    return () => {
+      turnRef.current += 1;
+    };
+    // Runs once per game: the view is keyed by game id
+  }, []);
+
+  // On the player's turn, evaluate quietly in the background
+  useEffect(() => {
+    if (result || fen.split(' ')[1] !== playerColor) return;
+    evaluatePosition(fen).then((res) => {
+      if (evalRef.current.fen === fen) setEvalState({ cp: res.evalCp ?? 0, mateIn: res.mateIn ?? null });
+    });
+  }, [fen, result, playerColor, evaluatePosition]);
+
+  const takeBack = useCallback(() => {
+    const chess = chessRef.current;
+    const lastOwn = chess.history({ verbose: true }).findLastIndex((m) => m.color === playerColor);
+    if (lastOwn < 0 || result) return;
+    turnRef.current += 1;
+    soundEngine.playRewind();
+    while (chess.history().length > lastOwn) chess.undo();
+    syncBoard();
+    setThinking(false);
+    setMessage(null);
+    setHint(null);
+  }, [playerColor, result, syncBoard]);
+
+  const handleMove = async ({ from, to, promotion }) => {
+    const chess = chessRef.current;
+    if (result || chess.turn() !== playerColor) return;
+
+    const fenBefore = chess.fen();
+    const beforePromise = evaluatePosition(fenBefore);
+    let move;
     try {
-      moveObj = chess.move({ from, to, promotion });
+      move = chess.move({ from, to, promotion });
     } catch {
       return;
     }
-    if (!moveObj) return;
 
-    const nextFen = chess.fen();
-    setHistorySnapshots((prev) => [...prev, prevSnapshot]);
-    setMoveLog((prev) => [...prev, moveObj.san]);
-    setFen(nextFen);
-    setLastMove({ from: moveObj.from, to: moveObj.to, san: moveObj.san });
-    setHintLevel(0);
-    setHintData(null);
-
-    if (chess.isCheckmate() || chess.isCheck()) {
-      soundEngine.playCheck();
-      triggerShake('light');
-      broadcastEngine.announceCheck();
-    } else if (moveObj.captured) {
-      soundEngine.playCapture();
-      triggerShake('light');
-    } else {
-      soundEngine.playMove();
-    }
-
+    const turnId = ++turnRef.current;
+    const startedAt = Date.now();
+    const ply = chess.history().length;
+    syncBoard();
+    playMoveSound(move);
+    setMessage(null);
+    setHint(null);
     onIncrementQuest('sparringMoves');
     setState((prev) => ({
       ...prev,
-      sparringStats: {
-        ...prev.sparringStats,
-        totalMoves: prev.sparringStats.totalMoves + 1,
-      },
+      sparringStats: { ...prev.sparringStats, totalMoves: prev.sparringStats.totalMoves + 1 },
     }));
 
-    if (checkGameEnd(chess)) return;
-
-    setThinking(true);
-    const evalAfter = await stockfishBridge.analyze(nextFen, {
-      depth: 8,
-      movetime: 240,
-      skillLevel: 20,
-      multiPv: 1,
-    });
-
-    if (!mountedRef.current || sessionRef.current !== sid) return;
-    const cpAfter = evalAfter.evalCp ?? evalState.cp;
-    updateEvalWithSwingCheck(cpAfter, evalAfter.mateIn ?? null, prevSnapshot.evalCp);
-
-    const afterPlayerXray = computeXRayAnalysis(nextFen);
-    const botGotPinned = afterPlayerXray.pinLasers.some(
-      (l) => l.attackerColor === playerColor && l.kind === 'absolute'
-    );
-    const playerHungHeavy = afterPlayerXray.undefended.find(
-      (u) => u.color === playerColor && u.severity === 'critical' && (u.type === 'q' || u.type === 'r')
-    );
-
-    if (moveObj.captured === 'q' && bot.events?.lostQueen) {
-      setBotReactionTone('shocked');
-      setBotLine(bot.events.lostQueen);
-    } else if (moveObj.captured === 'r' && bot.events?.lostRook) {
-      setBotReactionTone('shocked');
-      setBotLine(bot.events.lostRook);
-    } else if (botGotPinned && bot.events?.pinned) {
-      setBotReactionTone('shocked');
-      setBotLine(bot.events.pinned);
-    } else if (playerHungHeavy && bot.events?.playerHungHeavy) {
-      setBotReactionTone('taunt');
-      setBotLine(bot.events.playerHungHeavy);
-    } else if (chess.isCheck() && bot.events?.playerChecked) {
-      setBotReactionTone('shocked');
-      setBotLine(bot.events.playerChecked);
-    }
-
-    const human = translateMoveFeedback({
-      fenBefore: prevSnapshot.fen,
-      fenAfter: nextFen,
-      move: moveObj,
-      playerColor,
-      evalBeforeCp: prevSnapshot.evalCp,
-      evalAfterCp: cpAfter,
-    });
-
-    setCoachFeed({ tone: human.tone, text: human.headline });
-
-    if (human.tone === 'blunder') {
-      triggerCallout('Blunder Alert', 'danger');
-      broadcastEngine.announceBlunder(human.headline);
-      if (human.category) onLogBlunder(human.category);
-    } else if (human.tone === 'brilliant') {
-      triggerCallout('Sharp Move', 'cyan');
-      broadcastEngine.announceBreakthrough(human.headline);
-      onAwardXp(15);
-    }
-
-    await runBotMove(nextFen, bot, cpAfter, playerColor, sid, turnStartedAt);
-  };
-
-  const handleRewind = useCallback(() => {
-    if (thinking || historySnapshots.length === 0) return;
-    clearTimers();
-    sessionRef.current += 1;
-    soundEngine.playRewind();
-    const last = historySnapshots[historySnapshots.length - 1];
-    setHistorySnapshots((prev) => prev.slice(0, -1));
-    setMoveLog((prev) => prev.slice(0, last.moveCount));
-    setFen(last.fen);
-    setLastMove(last.lastMove);
-    setEvalState({ cp: last.evalCp, mateIn: null });
-    setGameOverText(null);
-    setHintLevel(0);
-    setHintData(null);
-    setCoachFeed({
-      tone: 'neutral',
-      text: 'Rewound. Scan with X-Ray and pick a stronger candidate.',
-    });
-  }, [thinking, historySnapshots]);
-
-  const handleSocraticHint = useCallback(async () => {
-    if (thinking || gameOverText) return;
-    soundEngine.playHint();
-
-    if (hintData && hintLevel < 3) {
-      setHintLevel((l) => l + 1);
+    const ended = getResult(chess, playerColor);
+    if (ended) {
+      finishGame(ended);
       return;
     }
 
-    const analysis = await stockfishBridge.analyze(fen, {
-      depth: 10,
-      movetime: 320,
-      skillLevel: 20,
-      multiPv: 2,
+    setThinking(true);
+    const fenAfter = chess.fen();
+    const [before, after] = await Promise.all([
+      beforePromise,
+      stockfishBridge.analyze(fenAfter, { depth: 10, movetime: 240, skillLevel: 20, multiPv: 1 }),
+    ]);
+    if (turnRef.current !== turnId) return;
+
+    const cpBefore = before.evalCp ?? 0;
+    const cpAfter = after.evalCp ?? cpBefore;
+    setEvalState({ cp: cpAfter, mateIn: after.mateIn ?? null });
+
+    const feedback = translateMoveFeedback({
+      fenBefore,
+      fenAfter,
+      move,
+      playerColor,
+      evalBeforeCp: cpBefore,
+      evalAfterCp: cpAfter,
     });
-    if (!analysis.bestMove || analysis.bestMove.length < 4) return;
-
-    const from = analysis.bestMove.slice(0, 2);
-    const to = analysis.bestMove.slice(2, 4);
-    const c = new Chess(fen);
-    const piece = c.get(from);
-    const targetPiece = c.get(to);
-    const pieceNames = { p: 'pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
-    const pName = pieceNames[piece?.type || 'p'];
-
-    let question = `What does moving your ${pName} from ${from} achieve for activity or King safety?`;
-    let reason = `Play ${analysis.candidates?.[0]?.san || `${from}-${to}`} to seize the initiative.`;
-
-    if (targetPiece) {
-      question = `Is the enemy ${pieceNames[targetPiece.type]} on ${to} properly defended?`;
-      reason = `Strike on ${to} (${analysis.candidates?.[0]?.san || `${from}x${to}`}) to cash in on pressure.`;
-    } else if ((to === 'g1' || to === 'c1' || to === 'g8' || to === 'c8') && piece?.type === 'k') {
-      question = 'Is your King still in the center while files are opening?';
-      reason = 'Castle now to shelter your King and activate your Rook.';
+    // Judge by expected score, so shedding material in a won game isn't called a blunder
+    if (winLoss(cpBefore, cpAfter, playerColor) >= 20) {
+      if (feedback.category) onLogBlunder(feedback.category);
+      broadcastEngine.announceBlunder(feedback.headline);
+      if (blunderAlerts) setMessage({ tone: 'danger', text: feedback.headline });
+    } else if (feedback.tone === 'brilliant' && !rewardedPlies.current.has(ply)) {
+      rewardedPlies.current.add(ply);
+      broadcastEngine.announceBreakthrough(feedback.headline);
+      onAwardXp(15);
     }
 
-    setHintData({
-      nudgeSq: [from, to],
-      question,
-      arrow: { from, to, color: 'emerald' },
-      reason,
-    });
-    setHintLevel(1);
-  }, [thinking, gameOverText, hintData, hintLevel, fen]);
+    if (move.captured === 'q') setBotLine(bot.events.lostQueen);
+    else if (move.captured === 'r') setBotLine(bot.events.lostRook);
+    else if (chess.isCheck()) setBotLine(bot.events.playerChecked);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+Z (Undo), H (Hint), R (Rematch)
+    await playBotTurn(turnId, startedAt);
+  };
+
+  const showHint = useCallback(async () => {
+    if (result || thinking) return;
+    if (hint) {
+      setHint((h) => ({ ...h, level: 2 }));
+      return;
+    }
+    const { bestMove } = await evaluatePosition(fen);
+    if (!bestMove || chessRef.current.fen() !== fen) return;
+    soundEngine.playHint();
+    const best = new Chess(fen).move({ from: bestMove.slice(0, 2), to: bestMove.slice(2, 4), promotion: bestMove[4] });
+    const piece = PIECES[best.piece];
+    let question = `Your ${piece} on ${best.from} has a better square. Where?`;
+    if (best.captured) question = `Is their ${PIECES[best.captured]} on ${best.to} properly defended?`;
+    else if (best.isKingsideCastle() || best.isQueensideCastle()) question = 'Is your king safe in the center?';
+    setHint({ from: best.from, to: best.to, san: best.san, question, level: 1 });
+    setMessage(null);
+  }, [result, thinking, hint, evaluatePosition, fen]);
+
   useEffect(() => {
-    const onUndo = () => handleRewind();
-    const onHint = () => handleSocraticHint();
-    const onReset = () => startNewGame(selectedBotId, playerColor);
-    window.addEventListener('protocol:undo', onUndo);
-    window.addEventListener('protocol:hint', onHint);
+    const onReset = () => result && onRematch();
+    window.addEventListener('protocol:undo', takeBack);
+    window.addEventListener('protocol:hint', showHint);
     window.addEventListener('protocol:reset', onReset);
     return () => {
-      window.removeEventListener('protocol:undo', onUndo);
-      window.removeEventListener('protocol:hint', onHint);
+      window.removeEventListener('protocol:undo', takeBack);
+      window.removeEventListener('protocol:hint', showHint);
       window.removeEventListener('protocol:reset', onReset);
     };
-  }, [handleRewind, handleSocraticHint, startNewGame, selectedBotId, playerColor]);
+  }, [takeBack, showHint, result, onRematch]);
 
-  const hintPulses = useMemo(() => {
-    if (hintLevel >= 1 && hintData?.nudgeSq) {
-      return hintData.nudgeSq.map((sq) => ({ square: sq, color: 'cyan' }));
-    }
-    return [];
-  }, [hintLevel, hintData]);
+  const strip = (color) => {
+    const isBot = color === botColor;
+    const lead = color === 'w' ? material.lead : -material.lead;
+    let line = null;
+    if (isBot) line = thinking ? 'Thinking…' : botLine ? `“${botLine}”` : bot.title;
+    else if (showEval) line = formatHumanEval(evalState.cp, evalState.mateIn, playerColor);
+    return (
+      <PlayerStrip
+        name={isBot ? bot.name : 'You'}
+        rating={isBot ? bot.elo : null}
+        line={line}
+        live={isBot}
+        captured={material.captured[color]}
+        enemyColor={color === 'w' ? 'b' : 'w'}
+        lead={lead}
+      />
+    );
+  };
+  const topColor = orientation === 'w' ? 'b' : 'w';
 
-  const hintArrows = useMemo(() => {
-    if (hintLevel >= 3 && hintData?.arrow) {
-      return [hintData.arrow];
-    }
-    return [];
-  }, [hintLevel, hintData]);
+  let note = null;
+  if (hint) {
+    note = <Message>{hint.level === 1 ? hint.question : `Play ${hint.san}.`}</Message>;
+  } else if (message) {
+    note = (
+      <Message tone={message.tone} action={{ label: 'Take back', onClick: takeBack }}>
+        {message.text}
+      </Message>
+    );
+  } else if (chessRef.current.isCheck() && !result) {
+    note = <Message>Check</Message>;
+  }
 
-  const playerAdvantagePct = useMemo(() => {
-    const mult = playerColor === 'w' ? 1 : -1;
-    const pCp = (evalState.cp ?? 0) * mult;
-    if (evalState.mateIn) {
-      return evalState.mateIn * mult > 0 ? 96 : 4;
-    }
-    return Math.max(6, Math.min(94, 50 + Math.tanh(pCp / 420) * 44));
-  }, [evalState, playerColor]);
+  const toggle = (key) => () => setState((prev) => ({ ...prev, [key]: !prev[key] }));
 
-  const mult = playerColor === 'w' ? 1 : -1;
-  const pCp = (evalState.cp ?? 0) * mult;
-  const bigAdvantage = Math.abs(pCp) >= 300 || Boolean(evalState.mateIn);
-  const playerCrushing = pCp >= 300 || (evalState.mateIn && evalState.mateIn * mult > 0);
-  const rivalCrushing = pCp <= -300 || (evalState.mateIn && evalState.mateIn * mult < 0);
-
-  const dockItems = [
-    {
-      id: 'undo',
-      label: 'Undo',
-      icon: Undo2,
-      disabled: thinking || historySnapshots.length === 0,
-      title: 'Rewind last move (Cmd/Ctrl+Z)',
-      onClick: handleRewind,
-    },
-    {
-      id: 'hint',
-      label: hintLevel === 0 ? 'Hint' : hintLevel === 1 ? 'Question' : hintLevel === 2 ? 'Reveal' : 'Revealed',
-      icon: Lightbulb,
-      active: hintLevel > 0,
-      disabled: thinking || Boolean(gameOverText) || hintLevel >= 3,
-      title: 'Coach Socratic Hint (H)',
-      onClick: handleSocraticHint,
-    },
-    {
-      id: 'xray',
-      label: xrayEnabled ? 'X-Ray ON' : 'X-Ray',
-      icon: Eye,
-      active: xrayEnabled,
-      title: 'Toggle X-Ray Threats (X)',
-      onClick: onToggleXray,
-    },
-    {
-      id: 'rematch',
-      label: 'Rematch',
-      icon: RotateCcw,
-      title: 'Start fresh sparring game (R)',
-      onClick: () => startNewGame(selectedBotId, playerColor),
-    },
-    {
-      id: 'coach',
-      label: 'Rivals & Log',
-      icon: SlidersHorizontal,
-      active: inspectorOpen,
-      title: 'Switch AI Rival, Color, or inspect Move List',
-      onClick: () => setInspectorOpen(true),
-    },
-  ];
+  const whiteWin = winPercent(evalState.cp);
+  const bottomShare = orientation === 'w' ? whiteWin : 100 - whiteWin;
 
   return (
-    <div className="max-w-[600px] mx-auto flex flex-col gap-3">
-      {/* Compact Rival + Whisper-Thin Eval Header (Matte Card) */}
-      <div className="matte-card rounded-[24px] p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-[var(--accent-tint)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display font-semibold text-base text-[var(--text-primary)] truncate">
-                  {bot.name} · {bot.title}
-                </h2>
-                <span className="font-mono-num text-[11px] text-[var(--accent-text)] font-semibold">
-                  ~{bot.elo} Elo
-                </span>
-              </div>
-              <p
-                className={`text-xs truncate ${
-                  botReactionTone === 'shocked'
-                    ? 'text-[var(--danger-text)]'
-                    : botReactionTone === 'taunt'
-                      ? 'text-[var(--warning-text)]'
-                      : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                “{botLine}”
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setInspectorOpen(true)}
-            className="min-h-[44px] px-3.5 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <Cpu className="w-3.5 h-3.5 text-[var(--success-text)]" />
-            <span>{engineMode === 'stockfish-19' ? 'SF-19 WASM' : 'JS Engine'}</span>
-          </button>
-        </div>
-
-        {/* Whisper-thin 4px Momentum Eval Bar */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <span
-              className={`font-medium font-mono-num ${
-                playerCrushing
-                  ? 'text-[var(--success-text)]'
-                  : rivalCrushing
-                    ? 'text-[var(--danger-text)]'
-                    : 'text-[var(--text-secondary)]'
-              }`}
+    <PlayShell
+      title={`Move ${chessRef.current.moveNumber()}`}
+      detail={lastMove && `${lastMove.color === playerColor ? 'You' : bot.name} played ${lastMove.san}`}
+      onBack={onBack}
+      top={strip(topColor)}
+      bottom={strip(orientation)}
+      board={
+        <div className="relative">
+          <ChessBoard
+            fen={fen}
+            orientation={orientation}
+            themeId={boardTheme}
+            interactive={!thinking && !result}
+            allowedColor={playerColor}
+            lastMove={lastMove}
+            pulses={hint ? [{ square: hint.from, color: 'cyan' }] : []}
+            arrows={hint?.level === 2 ? [{ from: hint.from, to: hint.to, color: 'emerald' }] : []}
+            xray={xray}
+            xrayEnabled={xrayOn}
+            onMoveAttempt={handleMove}
+          />
+          {showEval && (
+            <div
+              className="eval-bar"
+              role="img"
+              aria-label={formatHumanEval(evalState.cp, evalState.mateIn, playerColor)}
+              data-bottom={orientation}
             >
-              {formatHumanEval(evalState.cp, evalState.mateIn, playerColor)}
-            </span>
-            <div className="flex items-center gap-2">
-              {lastMove?.san && (
-                <span className="px-2 py-0.5 rounded-full bg-[var(--warning-tint)] text-[var(--warning-text)] font-mono-num font-semibold">
-                  Last: {lastMove.san} ({lastMove.from}→{lastMove.to})
-                </span>
-              )}
-              {thinking && (
-                <span className="font-mono-num text-[var(--accent-text)] animate-pulse">
-                  {bot.name} thinking…
-                </span>
-              )}
+              <div style={{ height: `${bottomShare}%` }} />
             </div>
-          </div>
-
-          <div className="relative h-1.5 rounded-full overflow-visible bg-[var(--surface-elevated)]">
-            <div className="w-full h-full rounded-full overflow-hidden flex">
-              <div
-                className="h-full spring-transition transition-all duration-300"
-                style={{
-                  width: `${playerAdvantagePct}%`,
-                  backgroundColor: rivalCrushing ? '#FF453A' : playerCrushing ? '#30D158' : '#0A84FF',
-                }}
+          )}
+        </div>
+      }
+      message={note}
+      actions={[
+        { id: 'undo', label: 'Take back', icon: Undo2, onClick: takeBack, disabled: !playerHasMoved },
+        {
+          id: 'hint',
+          label: hint ? 'Show move' : 'Hint',
+          icon: Lightbulb,
+          onClick: showHint,
+          disabled: thinking || hint?.level === 2,
+        },
+      ]}
+      panel={
+        result && (
+          <ResultPanel
+            title={RESULT_TITLES[result.outcome]}
+            detail={`${result.reason}, move ${Math.ceil(history.length / 2)}`}
+            actions={[
+              ...(history.length > 1 ? [{ label: 'Review game', onClick: onReview }] : []),
+              { label: 'Rematch', onClick: onRematch },
+              { label: 'New rival', onClick: onNewGame },
+            ]}
+          />
+        )
+      }
+      menu={(close) => (
+        <>
+          {!result && (
+            <>
+              <MenuRow
+                icon={BellRing}
+                label="Blunder alerts"
+                detail="Warns you right after a big mistake"
+                checked={blunderAlerts}
+                onClick={toggle('blunderAlerts')}
               />
-            </div>
-
-            {(bigAdvantage || swingBurst) && (
-              <svg
-                viewBox="0 0 100 12"
-                preserveAspectRatio="none"
-                className="absolute inset-0 w-full h-full pointer-events-none"
-              >
-                <polyline
-                  points="47,1 50,6 49,9 52,11"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.2"
-                  className="animate-crack"
-                />
-              </svg>
-            )}
-          </div>
-        </div>
-
-        {/* 1-Line Coach Translation */}
-        <p
-          className={`text-sm leading-snug ${
-            coachFeed.tone === 'blunder'
-              ? 'text-[var(--danger-text)] font-medium'
-              : coachFeed.tone === 'brilliant' || coachFeed.tone === 'great'
-                ? 'text-[var(--success-text)] font-medium'
-                : 'text-[var(--text-primary)]'
-          }`}
-        >
-          {coachFeed.text}
-        </p>
-      </div>
-
-      {/* Hero Chessboard */}
-      <div className="w-full max-w-[560px] mx-auto">
-        <ChessBoard
-          fen={fen}
-          orientation={playerColor}
-          themeId={boardTheme}
-          interactive={!thinking && !gameOverText}
-          allowedColor={playerColor}
-          lastMove={lastMove}
-          arrows={hintArrows}
-          pulses={hintPulses}
-          xray={xray}
-          xrayEnabled={xrayEnabled}
-          shakeType={shakeType}
-          callout={callout}
-          onMoveAttempt={handleMoveAttempt}
-        />
-      </div>
-
-      {/* Floating Liquid Glass Dock */}
-      <div className="flex justify-center">
-        <FloatingControlPill items={dockItems} />
-      </div>
-
-      {/* Game Over / Progressive Hint Disclosure */}
-      {gameOverText && (
-        <div className="matte-card rounded-[20px] p-4 border-[var(--accent-border)] flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm font-semibold text-[var(--text-primary)]">{gameOverText}</span>
-          <button
-            type="button"
-            onClick={() => startNewGame(selectedBotId, playerColor)}
-            className="min-h-[44px] px-4 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs cursor-pointer"
-          >
-            Play Again
-          </button>
-        </div>
+              <MenuRow
+                icon={ChartNoAxesColumn}
+                label="Evaluation bar"
+                detail="Who’s ahead, live"
+                checked={showEval}
+                onClick={toggle('showEval')}
+              />
+            </>
+          )}
+          <MenuRow
+            icon={ArrowUpDown}
+            label="Flip board"
+            onClick={() => {
+              setOrientation((o) => (o === 'w' ? 'b' : 'w'));
+              close();
+            }}
+          />
+          <MenuRow icon={Plus} label="New game" onClick={onNewGame} />
+          {!result && playerHasMoved && (
+            <MenuRow
+              icon={Flag}
+              danger
+              label={confirmResign ? 'Resign this game?' : 'Resign'}
+              detail={confirmResign ? 'Tap again to confirm.' : null}
+              onClick={() => {
+                if (!confirmResign) {
+                  setConfirmResign(true);
+                  return;
+                }
+                close();
+                finishGame({ outcome: 'loss', reason: 'by resignation' });
+              }}
+            />
+          )}
+        </>
       )}
-
-      {hintLevel >= 1 && hintData && (
-        <div className="matte-card rounded-[20px] p-4 space-y-2 text-xs">
-          <div>
-            <strong className="font-mono-num uppercase text-[var(--accent-text)]">Nudge · </strong>
-            <span className="text-[var(--text-primary)]">
-              Focus on {hintData.nudgeSq.join(' → ')}.
-            </span>
-          </div>
-          {hintLevel >= 2 && (
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              <strong className="font-mono-num uppercase text-[var(--warning-text)]">Question · </strong>
-              <span className="text-[var(--text-primary)]">{hintData.question}</span>
-            </div>
-          )}
-          {hintLevel >= 3 && (
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              <strong className="font-mono-num uppercase text-[var(--success-text)]">Reveal · </strong>
-              <span className="text-[var(--text-primary)]">{hintData.reason}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Slide-Over Inspector Sheet: 5 Personalities + Color + Move List */}
-      <InspectorSheet
-        isOpen={inspectorOpen}
-        onClose={() => setInspectorOpen(false)}
-        title="Sparring Coach & Rivals"
-        subtitle="Each persona carries predictable strategic blind spots."
-        badge={`${bot.name} · ${bot.elo} Elo`}
-      >
-        <div className="flex items-center justify-between gap-2 matte-card rounded-[14px] p-2">
-          <span className="text-xs font-medium text-[var(--text-secondary)] pl-2">Your Side</span>
-          <div className="grid grid-cols-2 gap-1">
-            {['w', 'b'].map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => startNewGame(selectedBotId, c)}
-                className={`min-h-[44px] px-3 rounded-[10px] text-xs font-medium cursor-pointer ${
-                  playerColor === c
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'matte-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {c === 'w' ? 'White' : 'Black'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          {SPARRING_BOTS.map((b) => {
-            const active = b.id === selectedBotId;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => startNewGame(b.id, playerColor)}
-                className={`w-full min-h-[44px] p-3.5 rounded-[16px] border text-left spring-transition transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)]'
-                    : 'matte-card hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-display font-semibold text-sm text-[var(--text-primary)]">
-                      {b.name}
-                    </span>
-                    <span className="text-xs text-[var(--text-secondary)]">{b.title}</span>
-                  </div>
-                  <span className="text-xs font-mono-num text-[var(--accent-text)] font-semibold">
-                    {b.elo} Elo
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-1">{b.tagline}</p>
-                <div className="mt-1.5 text-xs text-[var(--success-text)] flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>{b.blindSpot}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Collapsible Move History */}
-        <div className="matte-card rounded-[16px] p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--text-primary)]">Move History</span>
-            <span className="font-mono-num text-[var(--text-muted)]">{moveLog.length} ply</span>
-          </div>
-          {moveLog.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No moves played yet.</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5 font-mono-num text-xs text-[var(--text-primary)]">
-              {moveLog.map((san, idx) => (
-                <span key={`${san}-${idx}`} className="px-2 py-0.5 rounded matte-inset">
-                  {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
-                  {san}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </InspectorSheet>
-    </div>
+    />
   );
 }

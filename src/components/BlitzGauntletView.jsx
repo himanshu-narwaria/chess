@@ -1,21 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import {
-  Flame,
-  Play,
-  RotateCcw,
-  ShieldAlert,
-  Shuffle,
-  SlidersHorizontal,
-  Sparkles,
-  Timer,
-  Trophy,
-  Zap,
-} from 'lucide-react';
+import { RotateCcw, Shuffle } from 'lucide-react';
 import { MISSIONS } from '../data/campaignData';
 import { ChessBoard } from './ChessBoard';
-import { FloatingControlPill } from './FloatingControlPill';
-import { InspectorSheet } from './InspectorSheet';
+import { MenuRow, Message, PlayShell, ResultPanel } from './PlayShell';
+import { SetupScreen } from './SetupScreen';
 import { soundEngine } from '../utils/soundEngine';
 import { broadcastEngine } from '../utils/broadcastEngine';
 
@@ -55,9 +44,9 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
   const [shakeType, setShakeType] = useState(null);
   const [statusNote, setStatusNote] = useState(null);
   const [isNewBest, setIsNewBest] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const mission = deck[roundIdx] || deck[0];
+  const bestScore = state.blitzStats.bestScore;
   const timerRef = useRef(null);
   const timersRef = useRef([]);
   const finishedRef = useRef(false);
@@ -149,15 +138,14 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
     setCallout(null);
     setStatusNote(null);
     setIsNewBest(false);
-    setInspectorOpen(false);
   }, [seedOffset]);
 
   // Global reset shortcut 'R'
   useEffect(() => {
-    const onReset = () => startGauntlet(seedOffset);
+    const onReset = () => phase === 'finished' && startGauntlet(seedOffset);
     window.addEventListener('protocol:reset', onReset);
     return () => window.removeEventListener('protocol:reset', onReset);
-  }, [startGauntlet, seedOffset]);
+  }, [startGauntlet, seedOffset, phase]);
 
   const handleMoveAttempt = ({ from, to, promotion }) => {
     if (phase !== 'running') return;
@@ -175,7 +163,9 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
 
     const playedUci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
     const expectedUci = `${expected.from}${expected.to}${expected.promotion || ''}`;
+    const isAltMate = chess.isCheckmate();
     const ok =
+      isAltMate ||
       playedUci === expectedUci ||
       moveObj.san.replace(/[+#]/g, '') === expected.move.replace(/[+#]/g, '');
 
@@ -191,7 +181,7 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
       } else if (moveObj.captured) soundEngine.playCapture();
       else soundEngine.playMove();
 
-      if (expected.reply) {
+      if (expected.reply && !isAltMate) {
         timersRef.current.push(
           setTimeout(() => {
             if (sessionRef.current !== sid || finishedRef.current) return;
@@ -216,8 +206,7 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
       setScore(nextScore);
       setStreak(nextStreak);
       setSolvedCount(nextSolved);
-      setCallout({ id: Date.now(), text: `+${tierPoints} pts`, tone: 'cyan' });
-      setStatusNote({ tone: 'good', text: `Tier ${mission.worldId} cleared. Next wave incoming.` });
+      setCallout({ id: Date.now(), text: `+${tierPoints}`, tone: 'cyan' });
 
       if (roundIdx + 1 >= deck.length) {
         const timeBonus = secondsLeft * 4;
@@ -253,8 +242,7 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
     broadcastEngine.announceBlunder('Five-second penalty—keep calculating!');
     setShakeType('heavy');
     timersRef.current.push(setTimeout(() => sessionRef.current === sid && setShakeType(null), 320));
-    setCallout({ id: Date.now(), text: '-5s Penalty', tone: 'danger' });
-    setStatusNote({ tone: 'danger', text: `${moveObj.san} blundered 5 seconds — try again.` });
+    setStatusNote({ tone: 'danger', text: `${moveObj.san} isn’t it. Five seconds lost.` });
 
     timersRef.current.push(
       setTimeout(() => {
@@ -265,85 +253,43 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
     );
   };
 
-  const timerPct = Math.round((secondsLeft / BLITZ_DURATION_SEC) * 100);
-  const totalAttempts = solvedCount + mistakes;
-  const accuracyPct = totalAttempts > 0 ? Math.round((solvedCount / totalAttempts) * 100) : 100;
+  if (phase === 'ready') {
+    return (
+      <SetupScreen
+        title="Blitz"
+        heading="Five puzzles, three minutes"
+        detail="They get harder as you go. A wrong move costs five seconds, and time left over is worth points."
+        action={{ label: 'Start the clock', onClick: () => startGauntlet(seedOffset) }}
+      >
+        {bestScore > 0 && (
+          <p className="text-[15px] text-[var(--text-secondary)]">
+            Your best: <span className="font-semibold text-[var(--text-primary)] font-mono-num">{bestScore}</span>
+          </p>
+        )}
+      </SetupScreen>
+    );
+  }
 
-  const dockItems = [
-    {
-      id: 'retry',
-      label: phase === 'ready' ? 'Start Blitz' : 'Restart',
-      icon: phase === 'ready' ? Play : RotateCcw,
-      active: phase === 'ready',
-      title: 'Start or restart 3-minute gauntlet (R)',
-      onClick: () => startGauntlet(seedOffset),
-    },
-    {
-      id: 'shuffle',
-      label: 'Shuffle Deck',
-      icon: Shuffle,
-      title: 'Generate a fresh 5-tier blitz deck',
-      onClick: () => startGauntlet(seedOffset + 1),
-    },
-    {
-      id: 'telemetry',
-      label: 'Waves & Rules',
-      icon: SlidersHorizontal,
-      active: inspectorOpen,
-      title: 'Inspect Blitz Telemetry & Rules',
-      onClick: () => setInspectorOpen(true),
-    },
-  ];
+  const lowTime = secondsLeft <= 20 && phase === 'running';
 
   return (
-    <div className="max-w-[600px] mx-auto flex flex-col gap-3">
-      {/* Compact Clock + Whisper-thin Timer + Prompt */}
-      <div className="matte-card rounded-[24px] p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-mono-num">
-              <span className="text-[var(--warning-text)] font-semibold">DAILY 3-MIN BLITZ</span>
-              <span className="text-[var(--text-muted)]">·</span>
-              <span className="text-[var(--text-secondary)]">
-                Wave {Math.min(roundIdx + 1, 5)}/5 · Tier {mission.worldId}
-              </span>
-            </div>
-            <p className="text-sm font-medium text-[var(--text-primary)] truncate mt-0.5">
-              {phase === 'running' ? `${mission.title}: ${mission.hook}` : '5 rapid escalating missions · -5s blunder penalty'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline font-mono-num text-xs text-[var(--accent-text)] font-semibold">
-              {score} pts
-            </span>
-            <div
-              className={`min-h-[44px] px-3.5 rounded-full border font-mono-num font-semibold text-sm flex items-center gap-1.5 ${
-                secondsLeft <= 20 && phase === 'running'
-                  ? 'bg-[var(--danger-tint)] border-[var(--danger-border)] text-[var(--danger-text)]'
-                  : 'matte-inset text-[var(--text-primary)]'
-              }`}
-            >
-              <Timer className="w-4 h-4" />
-              <span>{formatClock(secondsLeft)}</span>
-            </div>
-          </div>
+    <PlayShell
+      title={`Puzzle ${Math.min(roundIdx + 1, deck.length)} of ${deck.length}`}
+      detail={`${score} points`}
+      top={
+        <div className="flex items-center justify-between gap-4">
+          <p className="play-prompt">{mission.hook}</p>
+          <span
+            role="timer"
+            className={`font-mono-num font-display text-3xl font-semibold shrink-0 ${
+              lowTime ? 'text-[var(--danger-text)]' : 'text-[var(--text-primary)]'
+            }`}
+          >
+            {formatClock(secondsLeft)}
+          </span>
         </div>
-
-        {/* Whisper-Thin Time Bar */}
-        <div className="h-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden">
-          <div
-            className="h-full spring-transition transition-all duration-500"
-            style={{
-              width: `${timerPct}%`,
-              backgroundColor: secondsLeft <= 20 ? '#FF453A' : secondsLeft <= 60 ? '#FF9F0A' : '#0A84FF',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Hero Chessboard */}
-      <div className="w-full max-w-[560px] mx-auto relative">
+      }
+      board={
         <ChessBoard
           fen={fen}
           orientation={mission.playerColor}
@@ -355,154 +301,50 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
           callout={callout}
           onMoveAttempt={handleMoveAttempt}
         />
-
-        {phase === 'ready' && (
-          <div className="absolute inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[3px] rounded-[18px] flex items-center justify-center p-5 text-center">
-            <div className="liquid-glass rounded-[28px] p-6 max-w-sm space-y-4 animate-modal-pop">
-              <div className="w-12 h-12 rounded-full bg-[var(--warning-tint)] text-[var(--warning-text)] flex items-center justify-center mx-auto">
-                <Zap className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="font-display font-semibold text-xl text-[var(--text-primary)]">
-                  3-Minute Blitz Gauntlet
-                </h3>
-                <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-                  Solve 5 escalating waves from Tier 1 to Tier 5 before the clock expires.
-                </p>
-              </div>
-              <div className="text-xs font-mono-num text-[var(--accent-text)] font-medium">
-                Personal Best: {state.blitzStats?.bestScore || 0} pts
-              </div>
-              <button
-                type="button"
-                onClick={() => startGauntlet(seedOffset)}
-                className="w-full min-h-[44px] rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-display font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-white" />
-                <span>Start 3-Minute Gauntlet</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Floating Liquid Glass Control Pill */}
-      <div className="flex justify-center">
-        <FloatingControlPill items={dockItems} />
-      </div>
-
-      {/* Inline Status / Finished Summary */}
-      {phase === 'running' && statusNote && (
-        <div
-          className={`matte-card rounded-[20px] p-3.5 text-sm flex items-center gap-2.5 ${
-            statusNote.tone === 'danger'
-              ? 'border-[var(--danger-border)] bg-[var(--danger-tint)]'
-              : 'border-[var(--success-border)] bg-[var(--success-tint)]'
-          }`}
-        >
-          {statusNote.tone === 'danger' ? (
-            <ShieldAlert className="w-4 h-4 text-[var(--danger-text)] shrink-0" />
-          ) : (
-            <Sparkles className="w-4 h-4 text-[var(--success-text)] shrink-0" />
-          )}
-          <span className="text-[var(--text-primary)]">{statusNote.text}</span>
-        </div>
+      }
+      message={
+        statusNote ? (
+          <Message tone={statusNote.tone}>{statusNote.text}</Message>
+        ) : (
+          <Message>{mission.playerColor === 'w' ? 'White to move' : 'Black to move'}</Message>
+        )
+      }
+      panel={
+        phase === 'finished' && (
+          <ResultPanel
+            title={isNewBest ? `New best: ${score}` : `${score} points`}
+            detail={
+              solvedCount === deck.length
+                ? `All five solved with ${formatClock(secondsLeft)} left`
+                : `${solvedCount} of ${deck.length} solved, ${mistakes} wrong move${mistakes === 1 ? '' : 's'}`
+            }
+            actions={[
+              { label: 'Try again', onClick: () => startGauntlet(seedOffset) },
+              { label: 'New puzzles', onClick: () => startGauntlet(seedOffset + 1) },
+            ]}
+          />
+        )
+      }
+      menu={(close) => (
+        <>
+          <MenuRow
+            icon={RotateCcw}
+            label="Restart"
+            onClick={() => {
+              close();
+              startGauntlet(seedOffset);
+            }}
+          />
+          <MenuRow
+            icon={Shuffle}
+            label="New puzzles"
+            onClick={() => {
+              close();
+              startGauntlet(seedOffset + 1);
+            }}
+          />
+        </>
       )}
-
-      {phase === 'finished' && (
-        <div className="matte-card rounded-[24px] p-5 space-y-4 animate-modal-pop border-[var(--accent-border)]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-[var(--warning-text)]" />
-              <h3 className="font-display font-semibold text-base text-[var(--text-primary)]">
-                {solvedCount === 5 ? 'Gauntlet Cleared' : 'Time Expired'}
-              </h3>
-            </div>
-            {isNewBest && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--warning-tint)] text-[var(--warning-text)] text-xs font-mono-num font-semibold">
-                New High Score
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-4 gap-2 text-center text-xs">
-            <div className="matte-inset rounded-[12px] p-2.5">
-              <div className="text-[var(--text-muted)]">Score</div>
-              <div className="font-mono-num font-semibold text-[var(--accent-text)] mt-0.5">{score}</div>
-            </div>
-            <div className="matte-inset rounded-[12px] p-2.5">
-              <div className="text-[var(--text-muted)]">Waves</div>
-              <div className="font-mono-num font-semibold text-[var(--text-primary)] mt-0.5">{solvedCount}/5</div>
-            </div>
-            <div className="matte-inset rounded-[12px] p-2.5">
-              <div className="text-[var(--text-muted)]">Accuracy</div>
-              <div className="font-mono-num font-semibold text-[var(--text-primary)] mt-0.5">{accuracyPct}%</div>
-            </div>
-            <div className="matte-inset rounded-[12px] p-2.5">
-              <div className="text-[var(--text-muted)]">Left</div>
-              <div className="font-mono-num font-semibold text-[var(--success-text)] mt-0.5">{formatClock(secondsLeft)}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Slide-Over Telemetry & Rules Inspector */}
-      <InspectorSheet
-        isOpen={inspectorOpen}
-        onClose={() => setInspectorOpen(false)}
-        title="Blitz Telemetry & Waves"
-        subtitle="Rapid calculation against a shrinking 3-minute clock."
-        badge={`Best: ${state.blitzStats?.bestScore || 0} pts`}
-      >
-        <div className="grid grid-cols-3 gap-2 text-center text-xs">
-          <div className="matte-card rounded-[14px] p-3">
-            <div className="text-[var(--text-muted)]">Score</div>
-            <div className="font-mono-num font-semibold text-base text-[var(--accent-text)]">{score}</div>
-          </div>
-          <div className="matte-card rounded-[14px] p-3">
-            <div className="text-[var(--text-muted)]">Streak</div>
-            <div className="font-mono-num font-semibold text-base text-[var(--warning-text)] inline-flex items-center justify-center gap-1">
-              <Flame className="w-4 h-4" /> {streak}
-            </div>
-          </div>
-          <div className="matte-card rounded-[14px] p-3">
-            <div className="text-[var(--text-muted)]">Personal Best</div>
-            <div className="font-mono-num font-semibold text-base text-[var(--success-text)]">
-              {state.blitzStats?.bestScore || 0}
-            </div>
-          </div>
-        </div>
-
-        <div className="matte-card rounded-[16px] p-3.5 space-y-2.5">
-          <div className="text-xs font-medium text-[var(--text-primary)]">5-Wave Progression</div>
-          <div className="grid grid-cols-5 gap-1.5">
-            {deck.map((m, idx) => (
-              <div
-                key={m.id}
-                className={`rounded-[10px] py-2 text-center text-xs font-mono-num font-semibold ${
-                  idx < roundIdx || (phase === 'finished' && idx < solvedCount)
-                    ? 'bg-[var(--success-tint)] text-[var(--success-text)]'
-                    : idx === roundIdx
-                      ? 'bg-[var(--accent-tint)] text-[var(--accent-text)] border border-[var(--accent-border)]'
-                      : 'matte-inset text-[var(--text-muted)]'
-                }`}
-              >
-                T{m.worldId}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="matte-card rounded-[16px] p-3.5 space-y-1.5 text-xs text-[var(--text-secondary)]">
-          <div className="font-medium text-[var(--text-primary)]">Rules</div>
-          <ul className="space-y-1 list-disc pl-4">
-            <li>5 escalating tactical scenarios from Tier 1 to Tier 5.</li>
-            <li>Consecutive clean solves build streak bonus multipliers.</li>
-            <li>Wrong moves incur a -5s time penalty with instant rewind.</li>
-            <li>Remaining seconds award bonus points upon completion.</li>
-          </ul>
-        </div>
-      </InspectorSheet>
-    </div>
+    />
   );
 }

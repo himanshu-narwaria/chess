@@ -1,79 +1,74 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
+const FOCUSABLE = 'button:not([disabled]), textarea, a[href], input:not(.hidden)';
+
 /**
- * Floating Liquid Glass slide-over Inspector Sheet.
- * Desktop: glides in cleanly from the right over the backdrop scrim.
- * Mobile: slides up from the bottom with concentric 28px/14px geometry.
+ * Sheet for everything that isn't needed on screen while playing.
+ * Slides from the right on desktop and from the bottom on phones.
  */
-export function InspectorSheet({
-  isOpen,
-  onClose,
-  title,
-  subtitle,
-  badge,
-  children,
-}) {
+export function InspectorSheet({ isOpen, onClose, title, subtitle, children }) {
+  const panelRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return undefined;
+    const opener = document.activeElement;
+    panelRef.current?.focus({ preventScroll: true });
+
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
-        onClose?.();
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const items = [...panelRef.current.querySelectorAll(FOCUSABLE)];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panelRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-end md:items-stretch justify-end bg-[var(--scrim)] backdrop-blur-[3px]"
+      className="fixed inset-0 z-[80] flex items-end md:items-start justify-end bg-[var(--scrim)]"
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
     >
       <aside
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="liquid-glass w-full md:w-[440px] md:m-3.5 rounded-t-[28px] md:rounded-[28px] p-4 flex flex-col max-h-[86vh] md:max-h-[calc(100vh-28px)] animate-sheet-up md:animate-sheet-right overflow-hidden"
+        className="sheet w-full md:w-[400px] md:m-3 rounded-t-[24px] md:rounded-[24px] p-4 flex flex-col max-h-[86dvh] md:max-h-[calc(100dvh-24px)] animate-sheet-up md:animate-sheet-right overflow-hidden outline-none"
       >
-        {/* Mobile grabber indicator */}
-        <div className="md:hidden w-9 h-1 rounded-full bg-[var(--border-strong)] mx-auto mb-2.5 shrink-0" />
-
-        {/* Sheet Header */}
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)] shrink-0">
-          <div className="min-w-0">
-            {badge && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono-num font-semibold bg-[var(--accent-tint)] text-[var(--accent-text)] mb-1">
-                {badge}
-              </span>
-            )}
-            <h2 className="font-display font-semibold text-base sm:text-lg text-[var(--text-primary)] truncate">
-              {title}
-            </h2>
-            {subtitle && (
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug">
-                {subtitle}
-              </p>
-            )}
+        <div className="flex items-start justify-between gap-3 pb-3 shrink-0">
+          <div className="min-w-0 pt-2 pl-1">
+            <h2 className="font-display font-semibold text-lg text-[var(--text-primary)]">{title}</h2>
+            {subtitle && <p className="text-sm text-[var(--text-secondary)] mt-0.5">{subtitle}</p>}
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={`Close ${title}`}
-            className="min-w-[44px] min-h-[44px] rounded-full matte-inset hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
+          <button type="button" onClick={onClose} aria-label={`Close ${title}`} className="icon-button">
+            <X className="w-5 h-5" />
           </button>
         </div>
-
-        {/* Matte scrollable content interior */}
-        <div className="flex-1 overflow-y-auto pt-3.5 pr-0.5 space-y-3">
-          {children}
-        </div>
+        <div className="flex-1 overflow-y-auto space-y-3">{children}</div>
       </aside>
     </div>
   );

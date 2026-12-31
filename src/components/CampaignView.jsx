@@ -1,24 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import {
-  Compass,
-  Crosshair,
-  Eye,
-  Lightbulb,
-  Lock,
-  PenTool,
-  RefreshCw,
-  RotateCcw,
-  ShieldAlert,
-  Sparkles,
-  Star,
-  Swords,
-  Unlock,
-} from 'lucide-react';
+import { ArrowUpDown, Crosshair, Lightbulb, ListTree, Lock, LockOpen, PenTool, RotateCcw, Star } from 'lucide-react';
 import { MISSIONS, WORLDS } from '../data/campaignData';
 import { ChessBoard } from './ChessBoard';
-import { FloatingControlPill } from './FloatingControlPill';
 import { InspectorSheet } from './InspectorSheet';
+import { MenuRow, Message, PlayShell } from './PlayShell';
 import { VictoryOverlay } from './VictoryOverlay';
 import { computeXRayAnalysis, translateMoveFeedback } from '../engine/chessAnalytics';
 import { stockfishBridge } from '../engine/stockfishBridge';
@@ -29,12 +15,10 @@ export function CampaignView({
   state,
   setState,
   xrayEnabled,
-  onToggleXray,
   boardTheme,
   onAwardXp,
   onLogBlunder,
   onIncrementQuest,
-  onSelectMissionExternal,
 }) {
   const activeMission = useMemo(
     () => MISSIONS.find((m) => m.id === state.activeMissionId) || MISSIONS[0],
@@ -50,17 +34,16 @@ export function CampaignView({
   const [mistakesInMission, setMistakesInMission] = useState(0);
   const [status, setStatus] = useState('playing'); // 'playing' | 'rewinding' | 'solved'
   const [feedback, setFeedback] = useState(null); // { tone, text }
-  const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [selectedWorldFilter, setSelectedWorldFilter] = useState(activeMission.worldId);
   const [refutationArrow, setRefutationArrow] = useState(null);
   const [sniperMode, setSniperMode] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
   const [sniperLocked, setSniperLocked] = useState(false);
   const [lockedArrow, setLockedArrow] = useState(null);
-  const [mistakeTags, setMistakeTags] = useState([]);
   const [lastEarnedXp, setLastEarnedXp] = useState(0);
+  const [lastStars, setLastStars] = useState(0);
 
   const startTimeRef = useRef(Date.now());
   const timersRef = useRef([]);
@@ -84,13 +67,11 @@ export function CampaignView({
     setMistakesInMission(0);
     setStatus('playing');
     setFeedback(null);
-    setCallout(null);
     setShakeType(null);
     setRefutationArrow(null);
     setSniperLocked(false);
     setLockedArrow(null);
     setDrawMode(false);
-    setMistakeTags([]);
     setLastEarnedXp(0);
     setSelectedWorldFilter(activeMission.worldId);
     startTimeRef.current = Date.now();
@@ -103,10 +84,6 @@ export function CampaignView({
     setShakeType(type);
     const t = setTimeout(() => setShakeType(null), 320);
     timersRef.current.push(t);
-  };
-
-  const triggerCallout = (text, tone = 'cyan') => {
-    setCallout({ id: Date.now() + Math.random(), text, tone });
   };
 
   const { arrows, pulses } = useMemo(() => {
@@ -155,17 +132,16 @@ export function CampaignView({
       setSniperLocked(true);
       setDrawMode(false);
       setLockedArrow({ from, to, color: 'emerald' });
-      triggerCallout('Target Locked · +25 XP', 'cyan');
       onAwardXp(25);
       setFeedback({
         tone: 'good',
-        text: 'Mind’s Eye locked onto the winning strike. Play the move now.',
+        text: 'That’s the winning idea. Now play it.',
       });
     } else {
       soundEngine.playTick();
       setFeedback({
         tone: 'danger',
-        text: `Arrow ${from}→${to} missed the winning threat—re-visualize and redraw.`,
+        text: `${from} to ${to} isn’t the winning idea. Look again and redraw.`,
       });
     }
   };
@@ -182,11 +158,11 @@ export function CampaignView({
     const baseXp = activeMission.isBoss ? 120 : 50 + activeMission.worldId * 15;
     const earnedXp = Math.round(baseXp * multiplier * (stars === 3 ? 1.2 : 1));
     setLastEarnedXp(earnedXp);
+    setLastStars(stars);
 
     soundEngine.playCombo(newStreak);
     const tWin = setTimeout(() => soundEngine.playVictory(), 220);
     timersRef.current.push(tWin);
-    triggerCallout(activeMission.isBoss ? 'Boss Defeated' : 'Mission Complete', 'cyan');
 
     setState((prev) => ({
       ...prev,
@@ -210,7 +186,7 @@ export function CampaignView({
       soundEngine.playTick();
       setFeedback({
         tone: 'danger',
-        text: 'Mind’s Eye active: draw your candidate threat arrow before moving.',
+        text: 'Draw an arrow for your move before you play it.',
       });
       return;
     }
@@ -248,7 +224,6 @@ export function CampaignView({
         soundEngine.playCheck();
         triggerShake('heavy');
         broadcastEngine.announceBreakthrough('Checkmate delivered! Absolute precision!');
-        triggerCallout('Checkmate!', 'cyan');
         setFeedback({ tone: 'good', text: `${moveObj.san} delivers forced checkmate!` });
         finishMission(mistakesInMission, usedReveal);
         return;
@@ -265,7 +240,6 @@ export function CampaignView({
         soundEngine.playMove();
       }
 
-      triggerCallout(expected.callout || 'Accurate', 'cyan');
       if (!chess.isCheck() && !expected.reply) {
         broadcastEngine.announceBreakthrough(expected.feedback);
       }
@@ -328,10 +302,9 @@ export function CampaignView({
 
     if (keepsStrongWin) {
       soundEngine.playHint();
-      triggerCallout('Strong Alternative', 'amber');
       setFeedback({
         tone: 'good',
-        text: `${moveObj.san} also keeps a winning edge (streak protected!). Try finding the thematic ${expected.move}.`,
+        text: `${moveObj.san} also wins. There’s an even stronger move, so try again.`,
       });
       const tAlt = setTimeout(() => {
         if (sessionRef.current !== sid) return;
@@ -347,10 +320,8 @@ export function CampaignView({
     setMistakesInMission((m) => m + 1);
     soundEngine.playDefeat();
     triggerShake('heavy');
-    triggerCallout('Rewinding Move', 'danger');
 
     setState((prev) => ({ ...prev, streak: 0 }));
-    setMistakeTags((prev) => [...prev, activeMission.dnaCategory]);
     onLogBlunder(activeMission.dnaCategory);
 
     const human = translateMoveFeedback({
@@ -366,7 +337,7 @@ export function CampaignView({
     const errText =
       human.tone === 'blunder' || human.tone === 'inaccuracy'
         ? human.headline
-        : `Not quite — ${moveObj.san} misses the tactical point. Watch the red threat arrow.`;
+        : `${moveObj.san} misses it. The red arrow shows their best reply.`;
     broadcastEngine.announceBlunder(errText);
     setFeedback({ tone: 'danger', text: errText });
 
@@ -384,6 +355,7 @@ export function CampaignView({
   const handleHint = useCallback(() => {
     if (status === 'solved') return;
     soundEngine.playHint();
+    setFeedback(null);
     setHintLevel((prev) => {
       const next = Math.min(3, prev + 1);
       if (next === 3) setUsedReveal(true);
@@ -403,12 +375,10 @@ export function CampaignView({
     setMistakesInMission(0);
     setStatus('playing');
     setFeedback(null);
-    setCallout(null);
     setRefutationArrow(null);
     setSniperLocked(false);
     setLockedArrow(null);
     setDrawMode(false);
-    setMistakeTags([]);
     setLastEarnedXp(0);
     startTimeRef.current = Date.now();
   }, [activeMission]);
@@ -433,259 +403,121 @@ export function CampaignView({
 
   const handleSelectMission = (mission) => {
     setState((prev) => ({ ...prev, activeMissionId: mission.id }));
-    setInspectorOpen(false);
-    onSelectMissionExternal?.(mission.id);
+    setMapOpen(false);
   };
 
   const worldMissions = MISSIONS.filter((m) => m.worldId === selectedWorldFilter);
-  const stepPct = Math.round(
-    (Math.min(status === 'solved' ? activeMission.solution.length : stepIndex, activeMission.solution.length) /
-      Math.max(1, activeMission.solution.length)) *
-      100
-  );
 
-  const dockItems = [
-    {
-      id: 'undo',
-      label: 'Reset',
-      icon: RotateCcw,
-      title: 'Reset mission (R or Cmd/Ctrl+Z)',
-      onClick: handleResetMission,
-    },
-    {
-      id: 'hint',
-      label: hintLevel === 0 ? 'Hint' : hintLevel === 1 ? 'Question' : hintLevel === 2 ? 'Reveal' : 'Revealed',
-      icon: Lightbulb,
-      active: hintLevel > 0,
-      disabled: status === 'solved' || hintLevel >= 3,
-      title: 'Socratic Hint (H)',
-      onClick: handleHint,
-    },
-    {
-      id: 'xray',
-      label: xrayEnabled ? 'X-Ray ON' : 'X-Ray',
-      icon: Eye,
-      active: xrayEnabled,
-      title: 'Toggle X-Ray Threats (X)',
-      onClick: onToggleXray,
-    },
-    {
-      id: 'mindseye',
-      label: activeMission.worldId >= 3 && !sniperMode ? 'Mind’s Eye · T3–5' : sniperMode ? 'Mind’s Eye ON' : 'Mind’s Eye',
-      icon: Crosshair,
-      active: sniperMode,
-      title: "Mind's Eye Fog-of-War (+25 XP)",
-      onClick: () => {
-        setSniperMode((v) => !v);
-        setSniperLocked(false);
-        setLockedArrow(null);
-        setDrawMode(false);
-      },
-    },
-    ...(sniperMode
-      ? [
-          {
-            id: 'draw',
-            label: drawMode ? 'Drawing Arrow' : 'Draw Arrow',
-            icon: PenTool,
-            tone: 'success',
-            active: drawMode,
-            title: 'Draw candidate arrow directly on board',
-            onClick: () => setDrawMode((v) => !v),
-          },
-        ]
-      : []),
-    {
-      id: 'flip',
-      label: 'Flip',
-      icon: RefreshCw,
-      title: 'Flip board perspective',
-      onClick: () => setOrientation((o) => (o === 'w' ? 'b' : 'w')),
-    },
-    {
-      id: 'coach',
-      label: '5-Tier Map',
-      icon: Compass,
-      active: inspectorOpen,
-      title: 'Open 5-Tier World Map & Inspector',
-      onClick: () => setInspectorOpen(true),
-    },
-  ];
+  let note = <Message>{activeMission.playerColor === 'w' ? 'White to move' : 'Black to move'}</Message>;
+  if (feedback) note = <Message tone={feedback.tone}>{feedback.text}</Message>;
+  else if (hintLevel > 0) {
+    note = <Message>{activeMission.hints[['nudge', 'question', 'reveal'][hintLevel - 1]].text}</Message>;
+  }
+
+  const toggleSniper = () => {
+    setSniperMode((v) => !v);
+    setSniperLocked(false);
+    setLockedArrow(null);
+    setDrawMode(false);
+  };
 
   return (
-    <div className="max-w-[600px] mx-auto flex flex-col gap-3">
-      {/* Compact Header & 1-Line Socratic Prompt (Matte Surface) */}
-      <div className="matte-card rounded-[24px] p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-mono-num font-semibold text-[var(--accent-text)] uppercase tracking-wide">
-                {currentWorld.badge} · {currentWorld.elo}
-              </span>
-              {activeMission.isBoss && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--danger-tint)] text-[var(--danger-text)] text-[11px] font-medium">
-                  <Swords className="w-3 h-3" /> Boss Battle
-                </span>
-              )}
-              <span className="text-xs text-[var(--text-secondary)]">
-                {activeMission.playerColor === 'w' ? 'White to move' : 'Black to move'}
-              </span>
-            </div>
-            <h2 className="font-display font-semibold text-lg sm:text-xl text-[var(--text-primary)] truncate mt-0.5">
-              {activeMission.title}
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setInspectorOpen(true)}
-            className="min-h-[44px] px-3.5 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer spring-transition transition-colors"
-          >
-            <Compass className="w-4 h-4 text-[var(--accent-text)]" />
-            <span>Map ({currentWorld.id}/5)</span>
-          </button>
-        </div>
-
-        {/* Single 1-Line Socratic Prompt */}
-        <p className="text-sm text-[var(--text-primary)] leading-snug">
-          {activeMission.hook}
-        </p>
-
-        {/* Whisper-Thin Progress / Momentum Bar */}
-        <div
-          className="h-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden"
-          title={`Mission Progress: Step ${Math.min(stepIndex + 1, activeMission.solution.length)} of ${activeMission.solution.length}`}
-        >
-          <div
-            className="h-full bg-[var(--accent)] spring-transition transition-all duration-300"
-            style={{ width: `${status === 'solved' ? 100 : Math.max(12, stepPct)}%` }}
+    <>
+      <PlayShell
+        title={activeMission.title}
+        detail={activeMission.isBoss ? 'Boss' : `${currentIdx + 1} of ${MISSIONS.length}`}
+        top={<p className="play-prompt">{activeMission.hook}</p>}
+        board={
+          <ChessBoard
+            fen={fen}
+            orientation={orientation}
+            themeId={boardTheme}
+            interactive={status === 'playing'}
+            allowedColor={activeMission.playerColor}
+            lastMove={lastMove}
+            arrows={arrows}
+            pulses={pulses}
+            xray={xray}
+            xrayEnabled={xrayEnabled}
+            hideLegalDots={sniperMode}
+            sniperMode={sniperMode}
+            drawMode={drawMode}
+            lockedArrow={lockedArrow}
+            shakeType={shakeType}
+            onMoveAttempt={handleMoveAttempt}
+            onArrowDrawn={handleArrowDrawn}
           />
-        </div>
-      </div>
+        }
+        message={note}
+        actions={[
+          {
+            id: 'hint',
+            label: ['Hint', 'Another hint', 'Show answer', 'Hint'][hintLevel],
+            icon: Lightbulb,
+            onClick: handleHint,
+            disabled: hintLevel >= 3,
+          },
+          ...(sniperMode && !sniperLocked
+            ? [{ id: 'draw', label: 'Draw arrow', icon: PenTool, active: drawMode, onClick: () => setDrawMode((v) => !v) }]
+            : []),
+        ]}
+        panel={
+          status === 'solved' && (
+            <VictoryOverlay
+              mission={activeMission}
+              stars={lastStars}
+              earnedXp={lastEarnedXp}
+              nextMission={nextMission}
+              onNextMission={() => handleSelectMission(nextMission)}
+              onOpenMap={() => setMapOpen(true)}
+            />
+          )
+        }
+        menu={(close) => (
+          <>
+            <MenuRow
+              icon={ListTree}
+              label="All missions"
+              detail={`${currentWorld.name}, level ${currentWorld.id} of ${WORLDS.length}`}
+              onClick={() => {
+                close();
+                setMapOpen(true);
+              }}
+            />
+            <MenuRow
+              icon={RotateCcw}
+              label="Restart mission"
+              onClick={() => {
+                close();
+                handleResetMission();
+              }}
+            />
+            <MenuRow
+              icon={ArrowUpDown}
+              label="Flip board"
+              onClick={() => {
+                close();
+                setOrientation((o) => (o === 'w' ? 'b' : 'w'));
+              }}
+            />
+            <MenuRow
+              icon={Crosshair}
+              label="Visualize first"
+              detail="Hides move dots. Draw your idea before you play it, for 25 XP."
+              checked={sniperMode}
+              onClick={toggleSniper}
+            />
+          </>
+        )}
+      />
 
-      {/* Hero Chessboard */}
-      <div className="w-full max-w-[560px] mx-auto">
-        <ChessBoard
-          fen={fen}
-          orientation={orientation}
-          themeId={boardTheme}
-          interactive={status === 'playing'}
-          allowedColor={activeMission.playerColor}
-          lastMove={lastMove}
-          arrows={arrows}
-          pulses={pulses}
-          xray={xray}
-          xrayEnabled={xrayEnabled}
-          hideLegalDots={sniperMode}
-          sniperMode={sniperMode}
-          drawMode={drawMode}
-          lockedArrow={lockedArrow}
-          shakeType={shakeType}
-          callout={callout}
-          onMoveAttempt={handleMoveAttempt}
-          onArrowDrawn={handleArrowDrawn}
+      <InspectorSheet isOpen={mapOpen} onClose={() => setMapOpen(false)} title="Missions">
+        <MenuRow
+          icon={state.coachUnlockAll ? LockOpen : Lock}
+          label="Unlock every level"
+          checked={state.coachUnlockAll}
+          onClick={() => setState((prev) => ({ ...prev, coachUnlockAll: !prev.coachUnlockAll }))}
         />
-      </div>
-
-      {/* Floating Liquid Glass Control Pill */}
-      <div className="flex justify-center">
-        <FloatingControlPill items={dockItems} />
-      </div>
-
-      {/* Progressive Disclosure: Active Feedback / Socratic Hints / Victory */}
-      {feedback && status !== 'solved' && (
-        <div
-          className={`matte-card rounded-[20px] p-3.5 text-sm flex items-start gap-2.5 ${
-            feedback.tone === 'danger'
-              ? 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--text-primary)]'
-              : 'border-[var(--success-border)] bg-[var(--success-tint)] text-[var(--text-primary)]'
-          }`}
-        >
-          {feedback.tone === 'danger' ? (
-            <ShieldAlert className="w-4 h-4 text-[var(--danger-text)] shrink-0 mt-0.5" />
-          ) : (
-            <Sparkles className="w-4 h-4 text-[var(--success-text)] shrink-0 mt-0.5" />
-          )}
-          <div className="min-w-0">
-            <p className="leading-snug">{feedback.text}</p>
-            {status === 'rewinding' && (
-              <span className="text-xs font-mono-num text-[var(--danger-text)] mt-0.5 inline-block">
-                Rewinding move…
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {hintLevel >= 1 && status !== 'solved' && (
-        <div className="matte-card rounded-[20px] p-4 space-y-2 text-xs">
-          <div>
-            <span className="font-mono-num font-semibold text-[var(--accent-text)] uppercase">Nudge · </span>
-            <span className="text-[var(--text-primary)]">{activeMission.hints.nudge.text}</span>
-          </div>
-          {hintLevel >= 2 && (
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              <span className="font-mono-num font-semibold text-[var(--warning-text)] uppercase">Question · </span>
-              <span className="text-[var(--text-primary)]">{activeMission.hints.question.text}</span>
-            </div>
-          )}
-          {hintLevel >= 3 && (
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              <span className="font-mono-num font-semibold text-[var(--success-text)] uppercase">Reveal · </span>
-              <span className="text-[var(--text-primary)]">{activeMission.hints.reveal.text}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {status === 'solved' && (
-        <VictoryOverlay
-          mission={activeMission}
-          stars={state.starsByMission[activeMission.id] || 3}
-          accuracyPct={Math.max(
-            25,
-            Math.round(
-              (activeMission.solution.length /
-                (activeMission.solution.length + mistakesInMission)) *
-                100
-            ) - (usedReveal ? 15 : 0)
-          )}
-          mistakeTags={mistakeTags}
-          streak={state.streak}
-          earnedXp={lastEarnedXp}
-          nextMission={nextMission}
-          onNextMission={() => nextMission && handleSelectMission(nextMission)}
-          onOpenMap={() => setInspectorOpen(true)}
-        />
-      )}
-
-      {/* Slide-Over Inspector Sheet: 5-Tier World Map & Telemetry */}
-      <InspectorSheet
-        isOpen={inspectorOpen}
-        onClose={() => setInspectorOpen(false)}
-        title="5-Tier Campaign Map"
-        subtitle="Select any unlocked strategy tier from Street Tactics to Grandmaster."
-        badge={`World ${currentWorld.id} · ${MISSIONS.filter((m) => m.worldId === currentWorld.id && state.starsByMission[m.id]).length}/6 Cleared`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-[var(--text-secondary)]">
-            DNA Focus: <strong className="text-[var(--text-primary)]">{activeMission.dnaCategory}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              setState((prev) => ({ ...prev, coachUnlockAll: !prev.coachUnlockAll }))
-            }
-            className={`min-h-[44px] px-3 rounded-full text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-              state.coachUnlockAll
-                ? 'bg-[var(--warning-tint)] border-[var(--warning-border)] text-[var(--warning-text)]'
-                : 'matte-card text-[var(--text-primary)]'
-            }`}
-          >
-            {state.coachUnlockAll ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>{state.coachUnlockAll ? 'All Unlocked' : 'Unlock All'}</span>
-          </button>
-        </div>
 
         {/* Tier Selector */}
         <div className="grid grid-cols-5 gap-1.5">
@@ -707,12 +539,12 @@ export function CampaignView({
                     : 'matte-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-mono-num font-bold">
-                  <span>T{world.id}</span>
+                <div className="flex items-center justify-between text-sm font-semibold">
+                  <span>{world.id}</span>
                   {!unlocked && <Lock className="w-3 h-3 opacity-70" />}
                 </div>
                 <div
-                  className={`text-[11px] font-mono-num mt-0.5 ${
+                  className={`text-[12px] font-mono-num mt-0.5 ${
                     selected ? 'text-white/90' : 'text-[var(--warning-text)]'
                   }`}
                 >
@@ -730,16 +562,16 @@ export function CampaignView({
           return (
             <div className="matte-card rounded-[14px] p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono-num font-semibold text-[var(--accent-text)]">
-                  {w.name} ({w.elo})
+                <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  {w.name}
                 </span>
                 {!unlocked && (
-                  <span className="text-[11px] text-[var(--warning-text)] font-mono-num">
-                    {w.unlockXp} XP or T{w.id - 1} Boss
+                  <span className="text-[13px] text-[var(--warning-text)]">
+                    Needs {w.unlockXp} XP, or beat the level {w.id - 1} boss
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--text-secondary)] mt-1">{w.subtitle}</p>
+              <p className="text-[13px] text-[var(--text-secondary)] mt-1">{w.elo}. {w.subtitle}</p>
             </div>
           );
         })()}
@@ -767,14 +599,11 @@ export function CampaignView({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
-                      {m.isBoss ? 'BOSS' : `M${m.order}`}
-                    </span>
-                    <span className="text-sm font-medium text-[var(--text-primary)] truncate">
+                    <span className="text-[15px] font-medium text-[var(--text-primary)] truncate">
                       {m.title}
                     </span>
                   </div>
-                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">{m.theme}</div>
+                  <div className="text-[13px] text-[var(--text-secondary)]">{m.isBoss ? `Boss: ${m.theme}` : m.theme}</div>
                 </div>
 
                 <div className="flex items-center gap-0.5 shrink-0">
@@ -794,29 +623,7 @@ export function CampaignView({
           })}
         </div>
 
-        {/* Compact X-Ray Legend inside Inspector */}
-        <div className="matte-card rounded-[14px] p-3 space-y-2">
-          <div className="text-[11px] font-mono-num font-semibold text-[var(--text-secondary)] uppercase">
-            X-Ray & Board Shortcuts
-          </div>
-          <div className="flex flex-wrap gap-3 text-xs text-[var(--text-secondary)]">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#FF453A]" /> Hanging / Pin
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#0A84FF]" /> Outpost
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#FF9F0A]" /> Tension
-            </span>
-          </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
-            Shortcuts: <span className="font-mono-num">H</span> Hint ·{' '}
-            <span className="font-mono-num">X</span> X-Ray ·{' '}
-            <span className="font-mono-num">R</span> Reset · Right-drag draws arrows
-          </div>
-        </div>
       </InspectorSheet>
-    </div>
+    </>
   );
 }

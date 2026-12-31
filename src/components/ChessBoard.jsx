@@ -19,8 +19,15 @@ const ARROW_COLORS = {
   amber: '#FF9F0A',
   emerald: '#30D158',
   user: '#0A84FF',
-  last: '#FFD60A',
 };
+
+const PIECE_NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const ARROW_STEPS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
+function squareLabel(sq, piece, isTarget) {
+  const content = piece ? `${piece.color === 'w' ? 'white' : 'black'} ${PIECE_NAMES[piece.type]}` : 'empty';
+  return `${sq}, ${content}${isTarget ? ', legal move' : ''}`;
+}
 
 const HIGHLIGHT_CYCLE = [
   'rgba(255, 69, 58, 0.36)', // Apple red
@@ -56,6 +63,8 @@ export function ChessBoard({
   const [userSquares, setUserSquares] = useState({}); // { [sq]: colorIndex }
   const [drawingArrow, setDrawingArrow] = useState(null); // { from, to }
   const rightDragFrom = useRef(null);
+  const droppedMove = useRef(null); // a dragged piece is already in place: don't replay its slide
+  const [cursor, setCursor] = useState(orientation === 'w' ? 'e2' : 'e7'); // keyboard position
 
   useEffect(() => {
     setSelectedSquare(null);
@@ -152,6 +161,28 @@ export function ChessBoard({
     return true;
   }
 
+  function handleKeyDown(e) {
+    const step = ARROW_STEPS[e.key];
+    if (step) {
+      e.preventDefault();
+      const cell = squaresGrid.find((s) => s.sq === cursor);
+      const r = Math.min(7, Math.max(0, cell.r + step[0]));
+      const c = Math.min(7, Math.max(0, cell.c + step[1]));
+      const next = squaresGrid[r * 8 + c].sq;
+      setCursor(next);
+      boardRef.current?.querySelector(`[data-square="${next}"]`)?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!canPlayColor) return;
+      if (selectedSquare && legalTargets.has(cursor)) tryExecuteMove(selectedSquare, cursor);
+      else if (chess.get(cursor)?.color === activeTurn) {
+        setSelectedSquare((prev) => (prev === cursor ? null : cursor));
+      } else setSelectedSquare(null);
+    } else if (e.key === 'Escape' && selectedSquare) {
+      setSelectedSquare(null);
+    }
+  }
+
   function commitDrawnArrow(fromSq, toSq) {
     if (!fromSq || !toSq || fromSq === toSq) return;
     setUserArrows((prev) => {
@@ -166,6 +197,7 @@ export function ChessBoard({
   }
 
   function handlePointerDown(e, sq, piece) {
+    droppedMove.current = null;
     // Right-click OR explicit drawMode left-drag draws threat arrows
     if (e.button === 2 || (e.button === 0 && drawMode)) {
       rightDragFrom.current = sq;
@@ -204,6 +236,7 @@ export function ChessBoard({
         y: e.clientY,
         active: false,
         hoverSq: sq,
+        size: (boardRef.current?.getBoundingClientRect().width || 480) / 8,
         isTouch: e.pointerType === 'touch',
       });
     } else {
@@ -265,6 +298,7 @@ export function ChessBoard({
 
     if (active) {
       if (dropSq && dropSq !== from) {
+        droppedMove.current = `${from}${dropSq}`;
         tryExecuteMove(from, dropSq);
       } else {
         setSelectedSquare(from);
@@ -281,17 +315,9 @@ export function ChessBoard({
     setDrawingArrow(null);
   }
 
-  // Merge last-move trace + X-Ray pins & tension + caller arrows + locked sniper arrow + user arrows
+  // Merge X-Ray pins & tension + caller arrows + locked sniper arrow + user arrows
   const allArrows = useMemo(() => {
     const list = [];
-    if (lastMove?.from && lastMove?.to) {
-      list.push({
-        from: lastMove.from,
-        to: lastMove.to,
-        color: themeId === 'neon' ? 'cyan' : 'last',
-        kind: 'lastmove',
-      });
-    }
     for (const a of arrows) list.push({ ...a, kind: 'hint' });
     if (lockedArrow) {
       list.push({ ...lockedArrow, color: lockedArrow.color || 'emerald', kind: 'locked' });
@@ -359,10 +385,15 @@ export function ChessBoard({
         onPointerMove={handlePointerMove}
         onPointerCancel={handlePointerCancel}
         onLostPointerCapture={handlePointerCancel}
-        className={`relative aspect-square w-full overflow-hidden rounded-[18px] border ${theme.border} touch-none`}
+        className={`relative aspect-square w-full overflow-hidden rounded-[10px] border ${theme.border} touch-none`}
         style={{ boxShadow: 'var(--board-shadow)' }}
       >
-        <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+        <div
+          role="group"
+          aria-label="Chessboard. Move with the arrow keys, press Enter to pick up and place a piece."
+          onKeyDown={handleKeyDown}
+          className="grid grid-cols-8 grid-rows-8 w-full h-full"
+        >
           {squaresGrid.map(({ sq, r, c, fileIdx, rankIdx, isLight, piece }) => {
             const isSelected = selectedSquare === sq || dragState?.from === sq;
             const isLastFrom = lastMove?.from === sq;
@@ -394,9 +425,14 @@ export function ChessBoard({
                 key={sq}
                 data-square={sq}
                 data-last-move={isLastTo ? 'to' : isLastFrom ? 'from' : undefined}
+                role="button"
+                aria-label={squareLabel(sq, piece, Boolean(targetMove) && !hideLegalDots)}
+                aria-pressed={isSelected}
+                tabIndex={cursor === sq ? 0 : -1}
+                onFocus={() => setCursor(sq)}
                 onPointerDown={(e) => handlePointerDown(e, sq, piece)}
                 onPointerUp={(e) => handlePointerUp(e, sq)}
-                className="relative flex items-center justify-center transition-colors duration-150"
+                className="relative flex items-center justify-center focus-visible:z-40 -outline-offset-2"
                 style={{ backgroundColor: bg }}
               >
                 {isPeripheralFog && (
@@ -416,29 +452,15 @@ export function ChessBoard({
                   />
                 )}
 
-                {/* Last move highlight: distinct departure marker & clear destination frame */}
+                {/* Last move: both squares tinted, with a frame where the piece landed */}
                 {isLast && (
                   <div
                     className="absolute inset-0 pointer-events-none"
                     style={{
                       backgroundColor: isLastTo ? theme.lastMoveTo : theme.lastMoveFrom,
-                      boxShadow: isLastTo
-                        ? `inset 0 0 0 2.5px ${theme.lastMoveRing}`
-                        : `inset 0 0 0 1px ${theme.lastMoveRing}`,
+                      boxShadow: isLastTo ? `inset 0 0 0 2.5px ${theme.lastMoveRing}` : undefined,
                     }}
                   />
-                )}
-
-                {isLastFrom && !piece && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
-                    <div
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{
-                        backgroundColor: theme.lastMoveRing,
-                        opacity: 0.72,
-                      }}
-                    />
-                  </div>
                 )}
 
                 {/* Selected square highlight */}
@@ -516,7 +538,7 @@ export function ChessBoard({
                 {/* Coordinates */}
                 {showRank && (
                   <span
-                    className="absolute top-0.5 left-1 text-[10px] font-mono-num font-bold leading-none pointer-events-none opacity-80"
+                    className="absolute top-0.5 left-1 text-[10px] font-semibold leading-none pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {rankIdx + 1}
@@ -524,7 +546,7 @@ export function ChessBoard({
                 )}
                 {showFile && (
                   <span
-                    className="absolute bottom-0.5 right-1 text-[10px] font-mono-num font-bold leading-none pointer-events-none opacity-80"
+                    className="absolute bottom-0.5 right-1 text-[10px] font-semibold leading-none pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {FILES[fileIdx]}
@@ -535,7 +557,12 @@ export function ChessBoard({
                 {piece && !isDraggedSource && (() => {
                   let glideStyle;
                   let isGliding = false;
-                  if (lastMove && lastMove.to === sq && lastMove.from) {
+                  if (
+                    lastMove &&
+                    lastMove.to === sq &&
+                    lastMove.from &&
+                    droppedMove.current !== `${lastMove.from}${lastMove.to}`
+                  ) {
                     const fromFile = FILES.indexOf(lastMove.from[0]);
                     const fromRank = parseInt(lastMove.from[1], 10) - 1;
                     const fromCol = orientation === 'w' ? fromFile : 7 - fromFile;
@@ -573,9 +600,9 @@ export function ChessBoard({
                 {targetMove && !hideLegalDots && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
                     {targetMove.captured || piece ? (
-                      <div className="w-[84%] h-[84%] rounded-full border-[3px] border-[#0A84FF]/70" />
+                      <div className="w-[94%] h-[94%] rounded-full border-[4px] border-[#0071E3]/70" />
                     ) : (
-                      <div className="w-[26%] h-[26%] rounded-full bg-[#0A84FF]/75" />
+                      <div className="w-[28%] h-[28%] rounded-full bg-[#0071E3]/70" />
                     )}
                   </div>
                 )}
@@ -701,24 +728,6 @@ export function ChessBoard({
               );
             }
 
-            if (a.kind === 'lastmove') {
-              return (
-                <line
-                  key={`lm-${idx}-${a.from}-${a.to}`}
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={x2}
-                  y2={y2}
-                  stroke={hex}
-                  strokeWidth="1.25"
-                  strokeOpacity="0.6"
-                  strokeDasharray="2.2 1.5"
-                  strokeLinecap="round"
-                  markerEnd={`url(#arrow-${colorKey})`}
-                />
-              );
-            }
-
             return (
               <line
                 key={`a-${idx}-${a.from}-${a.to}`}
@@ -727,8 +736,8 @@ export function ChessBoard({
                 x2={x2}
                 y2={y2}
                 stroke={hex}
-                strokeWidth={a.kind === 'preview' ? '1.4' : '1.7'}
-                strokeOpacity={a.kind === 'preview' ? '0.62' : '0.86'}
+                strokeWidth={a.kind === 'preview' ? '1.1' : '1.35'}
+                strokeOpacity={a.kind === 'preview' ? '0.6' : '0.9'}
                 strokeDasharray={a.kind === 'preview' ? '2.2 1.6' : undefined}
                 strokeLinecap="round"
                 markerEnd={`url(#arrow-${colorKey})`}
@@ -799,10 +808,10 @@ export function ChessBoard({
       {/* Floating Dragged Ghost Piece */}
       {dragState?.active && (
         <div
-          className={`fixed pointer-events-none z-[100] w-14 h-14 sm:w-16 sm:h-16 -translate-x-1/2 scale-110 ${
+          className={`fixed pointer-events-none z-[100] -translate-x-1/2 ${
             dragState.isTouch ? '-translate-y-[95%]' : '-translate-y-1/2'
           }`}
-          style={{ left: dragState.x, top: dragState.y }}
+          style={{ left: dragState.x, top: dragState.y, width: dragState.size, height: dragState.size }}
         >
           <ChessPiece type={dragState.piece.type} color={dragState.piece.color} />
         </div>

@@ -1,21 +1,24 @@
 # CHECKMATE PROTOCOL
 
-A cyber-tactical chess strategy mastery single-page web app taking players from **400 Elo** to **2000+ Elo** through play-first tactical crises, living sparring rivals, X-Ray threat overlays, and blunder DNA training.
+A quiet place to get better at chess. Pick how you want to play, then it's just you, the board and at most two buttons. Everything runs on your device, works offline and needs no account.
 
-## Features
+## Ways to play
 
-- **5-Tier Campaign (30 Stockfish-Verified Missions + 5 Boss Battles):**
-  1. *Street Tactics* (400–800 Elo)
-  2. *The Trap Maker* (800–1200 Elo)
-  3. *Silent Squeeze* (1200–1600 Elo)
-  4. *Mastermind Warfare* (1600–1900 Elo)
-  5. *Grandmaster Arena* (1900+ Elo)
-- **PGN Autopsy ("Rewrite History"):** Paste any PGN or FEN to detect the top 3 biggest evaluation swings and turn each blunder into an interactive boss encounter.
-- **Mind's Eye (Sniper Preview Mode):** Toggle Fog-of-War (`Mind's Eye`) to hide legal move dots and lock in your candidate threat arrow before executing moves.
-- **Socratic Sparring & Living Rivals:** Play 5 adaptive personalities (*Blaze*, *Bastion*, *Mirage*, *Anvil*, *Echo*) powered by client-side **`stockfish-19-lite-single`** WASM Web Worker (with offline JS minimax + capture quiescence fallback), live plain-English coaching translations, 3-level Socratic hints, reactive event trash-talk, and a cracking/sparking Momentum Eval Bar.
-- **X-Ray Threat Mode:** Animated pin/skewer lasers, pulsing red hanging-piece halos, outpost tiles, pawn tension indicators, and weak-square heatmaps.
-- **Blunder Radar & DNA Lab:** Tracks mistake categories in `localStorage` and generates spaced-repetition Nemesis Drills.
-- **Daily 3-Minute Blitz Gauntlet:** 5 rapid escalating missions against a shrinking clock with persistent high scores.
+- **Play a rival:** Five computer opponents from about 750 to 1950: *Blaze*, *Bastion*, *Mirage*, *Anvil* and *Echo*. Your game is saved after every move, so you can leave and carry on later.
+- **Campaign:** 30 tactics missions in five levels, each solution checked with Stockfish.
+- **Blitz:** Five puzzles in three minutes. A wrong move costs five seconds.
+- **Openings:** Play the Italian, London, Sicilian or French to move 10. Common traps are caught and explained.
+- **Master games:** Find the move a grandmaster played, then the reason for it.
+- **Review a game:** Finish a game or paste a PGN or FEN. See where it turned, then replay your own mistakes until you find the better move.
+- **Progress:** Your skills, weakest themes, daily goals and a rank card to share.
+
+## While you play
+
+- **Take back** and **Hint** sit under the board. The first hint asks a question; the second shows the move.
+- The **menu** holds everything else: blunder alerts, evaluation bar, threats, sound, flip board, resign.
+- **Keyboard:** arrows and Enter move pieces, `H` hint, `X` threats, `Ctrl+Z` take back.
+
+The engine is Stockfish 19 lite in a Web Worker, with a small JavaScript engine as a fallback. Progress is kept in the browser's local storage; back it up or restore it from Settings.
 
 ## Getting Started
 
@@ -24,9 +27,16 @@ npm install
 npm run dev
 ```
 
-## Build & Verify
+## Build and test
 
 ```bash
 npm run build
-npm run verify
+npm run verify       # checks every campaign solution with Stockfish
+npm run test:smoke   # browser tests; run the build first
 ```
+
+## How the code is laid out
+
+- `src/components/PlayShell.jsx` is the one play screen every mode shares. It takes a board, a message and up to two actions; anything else belongs in `menu`.
+- `src/hooks/useRoute.js` gives each screen its own address, so the browser's back button works.
+- `src/engine/game.js` stores a game as its list of moves. `src/engine/gameReview.js` grades those moves.

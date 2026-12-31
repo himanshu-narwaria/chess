@@ -1,8 +1,12 @@
 import { DNA_CATEGORIES, MISSIONS } from '../data/campaignData';
-import { BOARD_THEMES, DAILY_QUEST_TEMPLATES } from '../data/sparringData';
+import { BOARD_THEMES, DAILY_QUEST_TEMPLATES, SPARRING_BOTS } from '../data/sparringData';
+import { normalizeGame } from '../engine/game';
 
 const VALID_MISSION_IDS = new Set(MISSIONS.map((m) => m.id));
 const VALID_THEME_IDS = new Set(Object.keys(BOARD_THEMES));
+const VALID_BOT_IDS = new Set(SPARRING_BOTS.map((b) => b.id));
+
+const count = (value) => Math.max(0, Math.round(Number(value) || 0));
 
 const STORAGE_KEY = 'checkmate_protocol_state_v1';
 
@@ -42,12 +46,18 @@ export function getDefaultState() {
     muted: false,
     broadcastOn: false,
     xrayOn: false,
+    showEval: false,
+    blunderAlerts: true,
+    game: null, // the current or most recent game against a rival
     dna,
     quests: defaultQuests(),
     sparringStats: {
       gamesPlayed: 0,
       wins: 0,
+      losses: 0,
+      draws: 0,
       totalMoves: 0,
+      beaten: [], // ids of rivals beaten at least once
     },
     blitzStats: {
       bestScore: 0,
@@ -119,13 +129,21 @@ export function normalizeState(parsed, { preserveQuestDate = false } = {}) {
     broadcastOn: Boolean(parsed.broadcastOn),
     xrayOn: Boolean(parsed.xrayOn),
     coachUnlockAll: Boolean(parsed.coachUnlockAll),
+    showEval: Boolean(parsed.showEval),
+    blunderAlerts: parsed.blunderAlerts !== false,
+    game: normalizeGame(parsed.game, VALID_BOT_IDS),
     dna,
     quests,
     starsByMission,
     sparringStats: {
-      gamesPlayed: Math.max(0, Math.round(Number(parsed.sparringStats?.gamesPlayed) || 0)),
-      wins: Math.max(0, Math.round(Number(parsed.sparringStats?.wins) || 0)),
-      totalMoves: Math.max(0, Math.round(Number(parsed.sparringStats?.totalMoves) || 0)),
+      gamesPlayed: count(parsed.sparringStats?.gamesPlayed),
+      wins: count(parsed.sparringStats?.wins),
+      losses: count(parsed.sparringStats?.losses),
+      draws: count(parsed.sparringStats?.draws),
+      totalMoves: count(parsed.sparringStats?.totalMoves),
+      beaten: Array.isArray(parsed.sparringStats?.beaten)
+        ? parsed.sparringStats.beaten.filter((id) => VALID_BOT_IDS.has(id))
+        : [],
     },
     blitzStats: {
       bestScore: Math.max(0, Math.round(Number(parsed.blitzStats?.bestScore) || 0)),
