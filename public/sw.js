@@ -48,12 +48,19 @@ async function normalizeCachedResponse(url, response) {
   });
 }
 
+async function matchFromCache(request) {
+  return (
+    (await caches.match(request, { ignoreVary: true })) ||
+    (await caches.match(request.url, { ignoreVary: true }))
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
       for (const url of PRECACHE_URLS) {
         try {
-          const req = new Request(url, { cache: 'reload' });
+          const req = new Request(url, { cache: 'reload', credentials: 'same-origin' });
           const res = await fetch(req);
           if (!res || !res.ok) {
             if (isCriticalUrl(url) && CACHE_VERSION !== 'v1-dev') {
@@ -109,33 +116,39 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      (async () => {
+        const cached = await matchFromCache(request);
         if (cached) return cached;
-        return fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => caches.match('./index.html') || caches.match('./'));
-      })
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          return (
+            (await caches.match('./index.html', { ignoreVary: true })) ||
+            (await caches.match('./', { ignoreVary: true }))
+          );
+        }
+      })()
     );
     return;
   }
 
   event.respondWith(
-    caches.match(request, { ignoreSearch: false }).then((cached) => {
+    (async () => {
+      const cached = await matchFromCache(request);
       if (cached) return cached;
 
-      return fetch(request).then(async (response) => {
-        if (response && response.ok && (response.type === 'basic' || response.type === 'default')) {
-          const finalRes = await normalizeCachedResponse(url.pathname, response.clone());
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, finalRes));
-        }
-        return response;
-      });
-    })
+      const response = await fetch(request);
+      if (response && response.ok && (response.type === 'basic' || response.type === 'default')) {
+        const finalRes = await normalizeCachedResponse(url.pathname, response.clone());
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(request, finalRes);
+      }
+      return response;
+    })()
   );
 });

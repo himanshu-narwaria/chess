@@ -278,13 +278,13 @@ export function CampaignView({
           const rep = replyChess.move(expected.reply);
           if (rep) {
             setFen(replyChess.fen());
-            setLastMove({ from: rep.from, to: rep.to });
+            setLastMove({ from: rep.from, to: rep.to, san: rep.san });
             if (rep.captured) soundEngine.playCapture();
             else soundEngine.playMove();
           }
           setStepIndex((s) => s + 1);
           setHintLevel(0);
-        }, 450);
+        }, 580);
         timersRef.current.push(t1);
       } else {
         finishMission(mistakesInMission, usedReveal);

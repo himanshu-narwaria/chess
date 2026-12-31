@@ -96,9 +96,11 @@ export function registerServiceWorker({ onUpdateAvailable, onOfflineReady } = {}
 
   let cancelled = false;
   let refreshing = false;
+  const hadController = Boolean(navigator.serviceWorker.controller);
 
   const onControllerChange = () => {
-    if (refreshing) return;
+    // Only reload when replacing an existing active SW, never on first-install claim
+    if (!hadController || refreshing) return;
     refreshing = true;
     window.location.reload();
   };

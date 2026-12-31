@@ -19,6 +19,7 @@ const ARROW_COLORS = {
   amber: '#FF9F0A',
   emerald: '#30D158',
   user: '#0A84FF',
+  last: '#FFD60A',
 };
 
 const HIGHLIGHT_CYCLE = [
@@ -280,9 +281,18 @@ export function ChessBoard({
     setDrawingArrow(null);
   }
 
-  // Merge X-Ray pins & tension + caller arrows + locked sniper arrow + user arrows
+  // Merge last-move trace + X-Ray pins & tension + caller arrows + locked sniper arrow + user arrows
   const allArrows = useMemo(() => {
-    const list = [...arrows.map((a) => ({ ...a, kind: 'hint' }))];
+    const list = [];
+    if (lastMove?.from && lastMove?.to) {
+      list.push({
+        from: lastMove.from,
+        to: lastMove.to,
+        color: themeId === 'neon' ? 'cyan' : 'last',
+        kind: 'lastmove',
+      });
+    }
+    for (const a of arrows) list.push({ ...a, kind: 'hint' });
     if (lockedArrow) {
       list.push({ ...lockedArrow, color: lockedArrow.color || 'emerald', kind: 'locked' });
     }
@@ -355,7 +365,9 @@ export function ChessBoard({
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
           {squaresGrid.map(({ sq, r, c, fileIdx, rankIdx, isLight, piece }) => {
             const isSelected = selectedSquare === sq || dragState?.from === sq;
-            const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
+            const isLastFrom = lastMove?.from === sq;
+            const isLastTo = lastMove?.to === sq;
+            const isLast = isLastFrom || isLastTo;
             const targetMove = activeTargets.get(sq);
             const isHoverTarget =
               !hideLegalDots && dragState?.active && dragState.hoverSq === sq && Boolean(targetMove);
@@ -381,6 +393,7 @@ export function ChessBoard({
               <div
                 key={sq}
                 data-square={sq}
+                data-last-move={isLastTo ? 'to' : isLastFrom ? 'from' : undefined}
                 onPointerDown={(e) => handlePointerDown(e, sq, piece)}
                 onPointerUp={(e) => handlePointerUp(e, sq)}
                 className="relative flex items-center justify-center transition-colors duration-150"
@@ -403,12 +416,29 @@ export function ChessBoard({
                   />
                 )}
 
-                {/* Last move highlight */}
+                {/* Last move highlight: distinct departure marker & clear destination frame */}
                 {isLast && (
                   <div
                     className="absolute inset-0 pointer-events-none"
-                    style={{ backgroundColor: theme.lastMove }}
+                    style={{
+                      backgroundColor: isLastTo ? theme.lastMoveTo : theme.lastMoveFrom,
+                      boxShadow: isLastTo
+                        ? `inset 0 0 0 2.5px ${theme.lastMoveRing}`
+                        : `inset 0 0 0 1px ${theme.lastMoveRing}`,
+                    }}
                   />
+                )}
+
+                {isLastFrom && !piece && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+                    <div
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{
+                        backgroundColor: theme.lastMoveRing,
+                        opacity: 0.72,
+                      }}
+                    />
+                  </div>
                 )}
 
                 {/* Selected square highlight */}
@@ -668,6 +698,24 @@ export function ChessBoard({
                     markerEnd="url(#arrow-emerald)"
                   />
                 </g>
+              );
+            }
+
+            if (a.kind === 'lastmove') {
+              return (
+                <line
+                  key={`lm-${idx}-${a.from}-${a.to}`}
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={x2}
+                  y2={y2}
+                  stroke={hex}
+                  strokeWidth="1.25"
+                  strokeOpacity="0.6"
+                  strokeDasharray="2.2 1.5"
+                  strokeLinecap="round"
+                  markerEnd={`url(#arrow-${colorKey})`}
+                />
               );
             }
 

@@ -159,6 +159,7 @@ export function OpeningSurvivalView({
     if (!moveObj) return;
 
     const sid = sessionRef.current;
+    const turnStartedAt = Date.now();
     const cleanSan = moveObj.san.replace(/[+#]/g, '');
     const trap = system.amateurTraps.find(
       (t) => t.san.replace(/[+#]/g, '') === cleanSan
@@ -192,7 +193,7 @@ export function OpeningSurvivalView({
     const nextFen = chess.fen();
     const prevFen = fen;
     setFen(nextFen);
-    setLastMove({ from: moveObj.from, to: moveObj.to });
+    setLastMove({ from: moveObj.from, to: moveObj.to, san: moveObj.san });
     setThinking(true);
 
     const evalRes = await stockfishBridge.analyze(nextFen, {
@@ -299,11 +300,12 @@ export function OpeningSurvivalView({
       });
       if (repObj) {
         const afterReplyFen = chess.fen();
+        const replyWaitMs = Math.max(620, 840 - (Date.now() - turnStartedAt));
         timersRef.current.push(
           setTimeout(() => {
             if (!mountedRef.current || sessionRef.current !== sid) return;
             setFen(afterReplyFen);
-            setLastMove({ from: repObj.from, to: repObj.to });
+            setLastMove({ from: repObj.from, to: repObj.to, san: repObj.san });
             setEvalCp(evalRes.evalCp ?? evalCp);
             if (repObj.captured) soundEngine.playCapture();
             else soundEngine.playMove();
@@ -313,7 +315,7 @@ export function OpeningSurvivalView({
             if (system.playerColor === 'w' && playerMoveNumberBeforeMove >= targetMoveNumber) {
               markOpeningSurvived();
             }
-          }, 360)
+          }, replyWaitMs)
         );
         return;
       }
@@ -382,8 +384,15 @@ export function OpeningSurvivalView({
             </h2>
           </div>
 
-          <div className="text-right font-mono-num text-xs text-[var(--text-secondary)] shrink-0">
-            Break: <strong className="text-[var(--text-primary)]">{system.pawnBreak.label}</strong>
+          <div className="text-right font-mono-num text-xs text-[var(--text-secondary)] shrink-0 space-y-0.5">
+            <div>
+              Break: <strong className="text-[var(--text-primary)]">{system.pawnBreak.label}</strong>
+            </div>
+            {lastMove?.san && (
+              <div className="text-[11px] text-[var(--warning-text)] font-semibold">
+                Last: {lastMove.san} ({lastMove.from}→{lastMove.to})
+              </div>
+            )}
           </div>
         </div>
 

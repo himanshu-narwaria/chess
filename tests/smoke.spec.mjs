@@ -87,10 +87,18 @@ test.describe('CHECKMATE PROTOCOL — Full Release Smoke Suite', () => {
     await page.getByRole('button', { name: /Rip open the b\/d-files/i }).click();
     await expect(page.getByText(/STRATEGIC REASONING SCORE: 100\/100/i)).toBeVisible();
 
-    // 6. Sparring Mode (Live move, Engine reply, Rivals & Move Log Inspector)
+    // 6. Sparring Mode (Paced bot thinking + clear last-move marking + Rivals & Move Log Inspector)
     await page.getByRole('button', { name: 'Sparring' }).click();
+    const botT0 = Date.now();
     await page.locator('[data-square="e2"]').click();
     await page.locator('[data-square="e4"]').click();
+    await expect(page.locator('[data-last-move="to"]')).toHaveCount(1);
+    await expect(page.locator('[data-last-move="from"]')).toHaveCount(1);
+    await expect(page.getByText(/Blaze thinking/i)).toBeVisible();
+    // Wait for Blaze's paced reply (>=820ms min think time)
+    await expect(page.getByText(/Blaze thinking/i)).toHaveCount(0, { timeout: 6000 });
+    expect(Date.now() - botT0).toBeGreaterThanOrEqual(700);
+    await expect(page.getByText(/Last:\s+\S+\s+\([a-h][1-8]→[a-h][1-8]\)/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /Rivals & Log/i })).toBeVisible();
     await page.getByRole('button', { name: /Rivals & Log/i }).click();
     await expect(page.getByText(/1\. e4/)).toBeVisible();

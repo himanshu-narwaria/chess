@@ -15,7 +15,10 @@ export const BOARD_THEMES = {
     coordLight: '#B4B6BE',
     coordDark: '#94969F',
     border: 'border-white/10',
-    lastMove: 'rgba(10, 132, 255, 0.24)',
+    lastMove: 'rgba(255, 204, 0, 0.28)',
+    lastMoveFrom: 'rgba(255, 204, 0, 0.20)',
+    lastMoveTo: 'rgba(255, 204, 0, 0.36)',
+    lastMoveRing: 'rgba(255, 214, 10, 0.88)',
     selected: 'rgba(10, 132, 255, 0.38)',
   },
   walnut: {
@@ -26,8 +29,11 @@ export const BOARD_THEMES = {
     coordLight: '#5C3A21',
     coordDark: '#EBDEC9',
     border: 'border-black/15',
-    lastMove: 'rgba(10, 132, 255, 0.22)',
-    selected: 'rgba(255, 159, 10, 0.42)',
+    lastMove: 'rgba(255, 214, 10, 0.30)',
+    lastMoveFrom: 'rgba(255, 214, 10, 0.24)',
+    lastMoveTo: 'rgba(255, 214, 10, 0.44)',
+    lastMoveRing: 'rgba(255, 230, 64, 0.92)',
+    selected: 'rgba(10, 132, 255, 0.38)',
   },
   neon: {
     id: 'neon',
@@ -38,7 +44,10 @@ export const BOARD_THEMES = {
     coordDark: '#1F242D',
     border: 'border-black/10',
     lastMove: 'rgba(10, 132, 255, 0.26)',
-    selected: 'rgba(10, 132, 255, 0.40)',
+    lastMoveFrom: 'rgba(10, 132, 255, 0.18)',
+    lastMoveTo: 'rgba(10, 132, 255, 0.32)',
+    lastMoveRing: 'rgba(10, 132, 255, 0.88)',
+    selected: 'rgba(10, 132, 255, 0.42)',
   },
 };
 

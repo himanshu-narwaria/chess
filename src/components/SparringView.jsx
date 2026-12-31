@@ -141,9 +141,17 @@ export function SparringView({
     return true;
   };
 
-  const runBotMove = async (currentFen, activeBot, prevEvalCp, colorOverride = playerColor, sid = sessionRef.current) => {
+  const runBotMove = async (
+    currentFen,
+    activeBot,
+    prevEvalCp,
+    colorOverride = playerColor,
+    sid = sessionRef.current,
+    startedAt = Date.now()
+  ) => {
     setThinking(true);
     const botWasInCheck = new Chess(currentFen).isCheck();
+    const minThinkMs = 820 + Math.min(350, Math.max(0, Math.round((activeBot.elo - 700) * 0.25)));
     try {
       const res = await stockfishBridge.analyze(currentFen, {
         depth: activeBot.depth,
@@ -152,6 +160,13 @@ export function SparringView({
         multiPv: 3,
         personality: activeBot.personality,
       });
+
+      const remainingWait = Math.max(0, minThinkMs - (Date.now() - startedAt));
+      if (remainingWait > 0) {
+        await new Promise((resolve) => {
+          timersRef.current.push(setTimeout(resolve, remainingWait));
+        });
+      }
 
       if (!mountedRef.current || sessionRef.current !== sid) return;
       const chess = new Chess(currentFen);
@@ -177,7 +192,7 @@ export function SparringView({
       if (moveObj) {
         const nextFen = chess.fen();
         setFen(nextFen);
-        setLastMove({ from: moveObj.from, to: moveObj.to });
+        setLastMove({ from: moveObj.from, to: moveObj.to, san: moveObj.san });
         setMoveLog((prev) => [...prev, moveObj.san]);
         updateEvalWithSwingCheck(res.evalCp ?? prevEvalCp, res.mateIn ?? null, prevEvalCp);
 
@@ -267,6 +282,7 @@ export function SparringView({
     if (chess.turn() !== playerColor) return;
 
     const sid = sessionRef.current;
+    const turnStartedAt = Date.now();
     const prevSnapshot = { fen, evalCp: evalState.cp, lastMove, moveCount: moveLog.length };
     let moveObj;
     try {
@@ -280,7 +296,7 @@ export function SparringView({
     setHistorySnapshots((prev) => [...prev, prevSnapshot]);
     setMoveLog((prev) => [...prev, moveObj.san]);
     setFen(nextFen);
-    setLastMove({ from: moveObj.from, to: moveObj.to });
+    setLastMove({ from: moveObj.from, to: moveObj.to, san: moveObj.san });
     setHintLevel(0);
     setHintData(null);
 
@@ -306,6 +322,7 @@ export function SparringView({
 
     if (checkGameEnd(chess)) return;
 
+    setThinking(true);
     const evalAfter = await stockfishBridge.analyze(nextFen, {
       depth: 8,
       movetime: 240,
@@ -363,7 +380,7 @@ export function SparringView({
       onAwardXp(15);
     }
 
-    await runBotMove(nextFen, bot, cpAfter, playerColor, sid);
+    await runBotMove(nextFen, bot, cpAfter, playerColor, sid, turnStartedAt);
   };
 
   const handleRewind = useCallback(() => {
@@ -574,11 +591,18 @@ export function SparringView({
             >
               {formatHumanEval(evalState.cp, evalState.mateIn, playerColor)}
             </span>
-            {thinking && (
-              <span className="font-mono-num text-[var(--accent-text)] animate-pulse">
-                {bot.name} thinking…
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {lastMove?.san && (
+                <span className="px-2 py-0.5 rounded-full bg-[var(--warning-tint)] text-[var(--warning-text)] font-mono-num font-semibold">
+                  Last: {lastMove.san} ({lastMove.from}→{lastMove.to})
+                </span>
+              )}
+              {thinking && (
+                <span className="font-mono-num text-[var(--accent-text)] animate-pulse">
+                  {bot.name} thinking…
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="relative h-1.5 rounded-full overflow-visible bg-[var(--surface-elevated)]">
