@@ -331,7 +331,21 @@
   animation: crack-flash 0.5s var(--ease-spring) forwards;
 }
 
+@keyframes piece-glide {
+  from {
+    transform: translate3d(var(--gx, 0px), var(--gy, 0px), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-piece-glide {
+  animation: piece-glide 210ms var(--ease-spring) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-piece-glide,
   .animate-shake-light,
   .animate-shake-heavy,
   .animate-pulse-ring,

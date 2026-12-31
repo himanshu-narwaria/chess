@@ -295,9 +295,9 @@ export function computeXRayAnalysis(fen) {
       if (
         (!occupant || occupant.type !== 'p') &&
         !canFriendlyPawnEverGuard(f, r, 'w') &&
-        (bAtk > 0 || f === 2 || f === 3 || f === 5 || f === 6)
+        bAtk > 0
       ) {
-        weakSquares.push({ square: sq, sideWeakened: 'w', intensity: bAtk >= 1 ? 2 : 1 });
+        weakSquares.push({ square: sq, sideWeakened: 'w', intensity: bAtk >= 2 ? 2 : 1 });
       }
     }
     for (const r of [4, 5]) {
@@ -307,9 +307,9 @@ export function computeXRayAnalysis(fen) {
       if (
         (!occupant || occupant.type !== 'p') &&
         !canFriendlyPawnEverGuard(f, r, 'b') &&
-        (wAtk > 0 || f === 2 || f === 3 || f === 5 || f === 6)
+        wAtk > 0
       ) {
-        weakSquares.push({ square: sq, sideWeakened: 'b', intensity: wAtk >= 1 ? 2 : 1 });
+        weakSquares.push({ square: sq, sideWeakened: 'b', intensity: wAtk >= 2 ? 2 : 1 });
       }
     }
   }

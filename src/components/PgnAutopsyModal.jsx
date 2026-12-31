@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   AlertTriangle,
@@ -38,14 +38,25 @@ export function PgnAutopsyModal({
   const [showRevealArrow, setShowRevealArrow] = useState(false);
   const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
+  const abortRef = useRef(null);
+  const rewindTimerRef = useRef(null);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      abortRef.current?.abort();
+      clearTimeout(rewindTimerRef.current);
+      setScanning(false);
+      return undefined;
+    }
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      abortRef.current?.abort();
+      clearTimeout(rewindTimerRef.current);
+    };
   }, [isOpen, onClose]);
 
   const activeBlunder = result?.blunders?.[activeBlunderIdx] || null;
@@ -79,6 +90,7 @@ export function PgnAutopsyModal({
   if (!isOpen) return null;
 
   const startRewriteFor = (blunder, idx) => {
+    clearTimeout(rewindTimerRef.current);
     setActiveBlunderIdx(idx);
     setFen(blunder.fenBefore);
     setStatus('playing');
@@ -88,23 +100,33 @@ export function PgnAutopsyModal({
   };
 
   const handleScan = async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setScanning(true);
     setErrorMsg(null);
     setProgress({ current: 0, total: 0 });
     try {
-      const res = await analyzeGameForAutopsy(inputText, (current, total) => {
-        setProgress({ current, total });
-      });
+      const res = await analyzeGameForAutopsy(
+        inputText,
+        (current, total) => setProgress({ current, total }),
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       setResult(res);
       if (res.blunders.length > 0) {
         startRewriteFor(res.blunders[0], 0);
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       setErrorMsg(err.message || 'Failed to analyze PGN/FEN.');
       setResult(null);
       setFen(null);
     } finally {
-      setScanning(false);
+      if (!controller.signal.aborted) {
+        setScanning(false);
+      }
     }
   };
 
@@ -152,7 +174,8 @@ export function PgnAutopsyModal({
       text: `${moveObj.san} repeats the slip — look for ${activeBlunder.bestSan} or use Reveal Fix.`,
     });
 
-    setTimeout(() => {
+    clearTimeout(rewindTimerRef.current);
+    rewindTimerRef.current = setTimeout(() => {
       soundEngine.playRewind();
       setFen(prevFen);
       setStatus('playing');

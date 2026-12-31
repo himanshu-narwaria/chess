@@ -3,11 +3,13 @@ import {
   CheckCircle2,
   Download,
   HardDrive,
+  Keyboard,
   Moon,
   Radio,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sun,
   Upload,
   Volume2,
@@ -38,6 +40,8 @@ export function SettingsSheet({
   updateAvailable,
   swRegistration,
   onUpdateFound,
+  canInstall = false,
+  onInstallApp,
 }) {
   const fileInputRef = useRef(null);
   const [backupMsg, setBackupMsg] = useState(null); // { tone: 'good'|'danger', text }
@@ -229,6 +233,38 @@ export function SettingsSheet({
             <span>{checkingUpdate ? 'Checking…' : 'Check for Updates'}</span>
           </button>
         )}
+
+        {canInstall && (
+          <button
+            type="button"
+            onClick={onInstallApp}
+            className="w-full min-h-[44px] rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>Install App for Offline Play</span>
+          </button>
+        )}
+      </div>
+
+      {/* Keyboard Shortcuts Reference */}
+      <div className="matte-card rounded-[16px] p-4 space-y-2">
+        <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
+          <Keyboard className="w-4 h-4 text-[var(--accent-text)]" />
+          <span>Keyboard Shortcuts</span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 text-xs">
+          {[
+            ['Cmd/Ctrl + Z', 'Undo / Reset'],
+            ['H', 'Socratic Hint'],
+            ['X', 'X-Ray Vision'],
+            ['R', 'Restart Board'],
+          ].map(([key, desc]) => (
+            <div key={key} className="matte-inset rounded-[10px] px-2.5 py-2 flex items-center justify-between gap-2">
+              <span className="font-mono-num font-semibold text-[var(--accent-text)]">{key}</span>
+              <span className="text-[var(--text-secondary)] truncate">{desc}</span>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Appearance & Audio Preferences */}

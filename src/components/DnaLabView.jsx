@@ -232,8 +232,19 @@ export function DnaLabView({
   const [drillMsg, setDrillMsg] = useState(null);
   const [callout, setCallout] = useState(null);
   const [shakeType, setShakeType] = useState(null);
+  const timersRef = useRef([]);
+  const sessionRef = useRef(0);
+
+  const clearTimers = () => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  };
+
+  useEffect(() => clearTimers, []);
 
   const loadDrill = useCallback((mission) => {
+    clearTimers();
+    sessionRef.current += 1;
     setFen(mission.fen);
     setStepIndex(0);
     setLastMove(null);
@@ -269,7 +280,7 @@ export function DnaLabView({
 
   const triggerShake = (type) => {
     setShakeType(type);
-    setTimeout(() => setShakeType(null), 320);
+    timersRef.current.push(setTimeout(() => setShakeType(null), 320));
   };
 
   const handleSelectCategory = (cat, jumpToDrill = false) => {
@@ -297,9 +308,12 @@ export function DnaLabView({
     }
     if (!moveObj) return;
 
+    const sid = sessionRef.current;
     const playedUci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
     const expectedUci = `${expected.from}${expected.to}${expected.promotion || ''}`;
+    const isAltMate = chess.isCheckmate();
     const ok =
+      isAltMate ||
       moveObj.san.replace(/[+#]/g, '') === expected.move.replace(/[+#]/g, '') ||
       playedUci === expectedUci;
 
@@ -317,23 +331,28 @@ export function DnaLabView({
         soundEngine.playMove();
       }
 
-      if (expected.reply) {
-        setTimeout(() => {
-          const rChess = new Chess(nextFen);
-          const rep = rChess.move(expected.reply);
-          if (rep) {
-            setFen(rChess.fen());
-            setLastMove({ from: rep.from, to: rep.to });
-          }
-          setStepIndex((s) => s + 1);
-        }, 420);
+      if (expected.reply && !isAltMate) {
+        timersRef.current.push(
+          setTimeout(() => {
+            if (sessionRef.current !== sid) return;
+            const rChess = new Chess(nextFen);
+            const rep = rChess.move(expected.reply);
+            if (rep) {
+              setFen(rChess.fen());
+              setLastMove({ from: rep.from, to: rep.to });
+            }
+            setStepIndex((s) => s + 1);
+          }, 420)
+        );
       } else {
         setDrillStatus('cleared');
         soundEngine.playCombo(3);
         setCallout({ id: Date.now(), text: 'DNA Upgraded', tone: 'cyan' });
         setDrillMsg({
           tone: 'good',
-          text: `${expected.feedback} (${currentDrill.takeaway})`,
+          text: isAltMate
+            ? `${moveObj.san} delivers checkmate! (${currentDrill.takeaway})`
+            : `${expected.feedback} (${currentDrill.takeaway})`,
         });
 
         setState((prev) => {
@@ -368,11 +387,14 @@ export function DnaLabView({
       text: `${moveObj.san} misses the ${drillCategory} pattern. Rewinding.`,
     });
 
-    setTimeout(() => {
-      soundEngine.playRewind();
-      setFen(prevFen);
-      setDrillStatus('playing');
-    }, 1050);
+    timersRef.current.push(
+      setTimeout(() => {
+        if (sessionRef.current !== sid) return;
+        soundEngine.playRewind();
+        setFen(prevFen);
+        setDrillStatus('playing');
+      }, 1050)
+    );
   };
 
   const handleNextDrill = () => {

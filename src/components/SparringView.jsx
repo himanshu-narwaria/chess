@@ -58,6 +58,14 @@ export function SparringView({
   );
 
   const mountedRef = useRef(true);
+  const sessionRef = useRef(0);
+  const timersRef = useRef([]);
+
+  const clearTimers = () => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     const unsub = stockfishBridge.onStatusChange(({ mode }) => {
@@ -66,6 +74,7 @@ export function SparringView({
     stockfishBridge.init();
     return () => {
       mountedRef.current = false;
+      clearTimers();
       unsub();
     };
   }, []);
@@ -78,7 +87,7 @@ export function SparringView({
 
   const triggerShake = (type) => {
     setShakeType(type);
-    setTimeout(() => mountedRef.current && setShakeType(null), 320);
+    timersRef.current.push(setTimeout(() => mountedRef.current && setShakeType(null), 320));
   };
 
   const updateEvalWithSwingCheck = useCallback(
@@ -95,7 +104,7 @@ export function SparringView({
           id: Date.now(),
           side: nextPlayerCp >= 0 ? 'player' : 'rival',
         });
-        setTimeout(() => mountedRef.current && setSwingBurst(null), 850);
+        timersRef.current.push(setTimeout(() => mountedRef.current && setSwingBurst(null), 850));
       }
     },
     [playerColor]
@@ -132,7 +141,7 @@ export function SparringView({
     return true;
   };
 
-  const runBotMove = async (currentFen, activeBot, prevEvalCp, colorOverride = playerColor) => {
+  const runBotMove = async (currentFen, activeBot, prevEvalCp, colorOverride = playerColor, sid = sessionRef.current) => {
     setThinking(true);
     const botWasInCheck = new Chess(currentFen).isCheck();
     try {
@@ -144,7 +153,7 @@ export function SparringView({
         personality: activeBot.personality,
       });
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || sessionRef.current !== sid) return;
       const chess = new Chess(currentFen);
       if (chess.isGameOver() || !res.bestMove) {
         setThinking(false);
@@ -214,12 +223,14 @@ export function SparringView({
         checkGameEnd(chess);
       }
     } finally {
-      if (mountedRef.current) setThinking(false);
+      if (mountedRef.current && sessionRef.current === sid) setThinking(false);
     }
   };
 
   const startNewGame = useCallback(
     (botId = selectedBotId, color = playerColor) => {
+      clearTimers();
+      const sid = ++sessionRef.current;
       const chosenBot = SPARRING_BOTS.find((b) => b.id === botId) || SPARRING_BOTS[0];
       const initialFen = chosenBot.recommendedStartFen;
       setSelectedBotId(botId);
@@ -228,6 +239,7 @@ export function SparringView({
       setHistorySnapshots([]);
       setMoveLog([]);
       setLastMove(null);
+      setThinking(false);
       setEvalState({ cp: 0, mateIn: null });
       setHintLevel(0);
       setHintData(null);
@@ -242,7 +254,7 @@ export function SparringView({
       setInspectorOpen(false);
 
       if (color === 'b') {
-        runBotMove(initialFen, chosenBot, 0, color);
+        runBotMove(initialFen, chosenBot, 0, color, sid);
       }
     },
     [selectedBotId, playerColor]
@@ -254,6 +266,7 @@ export function SparringView({
     const chess = new Chess(fen);
     if (chess.turn() !== playerColor) return;
 
+    const sid = sessionRef.current;
     const prevSnapshot = { fen, evalCp: evalState.cp, lastMove, moveCount: moveLog.length };
     let moveObj;
     try {
@@ -300,7 +313,7 @@ export function SparringView({
       multiPv: 1,
     });
 
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || sessionRef.current !== sid) return;
     const cpAfter = evalAfter.evalCp ?? evalState.cp;
     updateEvalWithSwingCheck(cpAfter, evalAfter.mateIn ?? null, prevSnapshot.evalCp);
 
@@ -350,11 +363,13 @@ export function SparringView({
       onAwardXp(15);
     }
 
-    await runBotMove(nextFen, bot, cpAfter, playerColor);
+    await runBotMove(nextFen, bot, cpAfter, playerColor, sid);
   };
 
   const handleRewind = useCallback(() => {
     if (thinking || historySnapshots.length === 0) return;
+    clearTimers();
+    sessionRef.current += 1;
     soundEngine.playRewind();
     const last = historySnapshots[historySnapshots.length - 1];
     setHistorySnapshots((prev) => prev.slice(0, -1));

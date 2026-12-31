@@ -4,6 +4,20 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this._bindLifecycleResume();
+  }
+
+  _bindLifecycleResume() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const tryResume = () => {
+      if (!this.muted && this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', tryResume, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') tryResume();
+    });
   }
 
   setMuted(val) {

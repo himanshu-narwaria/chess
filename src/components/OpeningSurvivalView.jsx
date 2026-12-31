@@ -49,16 +49,27 @@ export function OpeningSurvivalView({
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const mountedRef = useRef(true);
+  const sessionRef = useRef(0);
+  const timersRef = useRef([]);
+
+  const clearTimers = () => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     stockfishBridge.init();
     return () => {
       mountedRef.current = false;
+      clearTimers();
     };
   }, []);
 
   const resetSystem = useCallback(
     (sys = system) => {
+      clearTimers();
+      const sid = ++sessionRef.current;
       setFen(sys.startFen);
       setLastMove(null);
       setEvalCp(0);
@@ -67,6 +78,17 @@ export function OpeningSurvivalView({
       setExecutedBreaks([]);
       setFeedback({ tone: 'neutral', text: sys.planSummary });
       setCallout(null);
+      setShakeType(null);
+
+      // Seed real starting evaluation so first-move blunder delta isn't biased to 0
+      stockfishBridge
+        .analyze(sys.startFen, { depth: 6, movetime: 140, skillLevel: 20, multiPv: 1 })
+        .then((res) => {
+          if (mountedRef.current && sessionRef.current === sid && res?.evalCp !== undefined) {
+            setEvalCp(res.evalCp);
+          }
+        })
+        .catch(() => {});
     },
     [system]
   );
@@ -102,11 +124,31 @@ export function OpeningSurvivalView({
     };
   }, [system, showOverlayGuides, status]);
 
+  const markOpeningSurvived = () => {
+    setThinking(false);
+    setStatus('survived');
+    soundEngine.playVictory();
+    setCallout({ id: Date.now(), text: 'Opening Survived', tone: 'cyan' });
+    broadcastEngine.announceBreakthrough(`${system.name} mastered! Solid setup through move ten!`);
+    onAwardXp(100);
+    setState((prev) => {
+      const mastered = prev.openingStats?.masteredSystems || [];
+      return {
+        ...prev,
+        openingStats: {
+          ...prev.openingStats,
+          masteredSystems: mastered.includes(system.id) ? mastered : [...mastered, system.id],
+        },
+      };
+    });
+  };
+
   const handleMoveAttempt = async ({ from, to, promotion }) => {
     if (status !== 'playing' || thinking) return;
 
     const chess = new Chess(fen);
     if (chess.turn() !== system.playerColor) return;
+    const playerMoveNumberBeforeMove = chess.moveNumber();
 
     let moveObj;
     try {
@@ -116,6 +158,7 @@ export function OpeningSurvivalView({
     }
     if (!moveObj) return;
 
+    const sid = sessionRef.current;
     const cleanSan = moveObj.san.replace(/[+#]/g, '');
     const trap = system.amateurTraps.find(
       (t) => t.san.replace(/[+#]/g, '') === cleanSan
@@ -128,19 +171,21 @@ export function OpeningSurvivalView({
       setStatus('rewinding');
       soundEngine.playDefeat();
       setShakeType('heavy');
-      setTimeout(() => mountedRef.current && setShakeType(null), 320);
+      timersRef.current.push(setTimeout(() => mountedRef.current && sessionRef.current === sid && setShakeType(null), 320));
       setCallout({ id: Date.now(), text: 'AMATEUR TRAP!', tone: 'danger' });
       broadcastEngine.announceBlunder(trap.reason);
       onLogBlunder('Structure & Prophylaxis');
       setFeedback({ tone: 'danger', text: trap.reason });
 
-      setTimeout(() => {
-        if (!mountedRef.current) return;
-        soundEngine.playRewind();
-        setFen(prevFen);
-        setLastMove(null);
-        setStatus('playing');
-      }, 1500);
+      timersRef.current.push(
+        setTimeout(() => {
+          if (!mountedRef.current || sessionRef.current !== sid) return;
+          soundEngine.playRewind();
+          setFen(prevFen);
+          setLastMove(null);
+          setStatus('playing');
+        }, 1500)
+      );
       return;
     }
 
@@ -156,7 +201,7 @@ export function OpeningSurvivalView({
       skillLevel: 14,
       multiPv: 2,
     });
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || sessionRef.current !== sid) return;
 
     const mult = system.playerColor === 'w' ? 1 : -1;
     const pBefore = evalCp * mult;
@@ -168,7 +213,7 @@ export function OpeningSurvivalView({
       setStatus('rewinding');
       soundEngine.playDefeat();
       setShakeType('heavy');
-      setTimeout(() => mountedRef.current && setShakeType(null), 320);
+      timersRef.current.push(setTimeout(() => mountedRef.current && sessionRef.current === sid && setShakeType(null), 320));
       setCallout({ id: Date.now(), text: 'Tactical Slip', tone: 'danger' });
 
       const human = translateMoveFeedback({
@@ -183,13 +228,15 @@ export function OpeningSurvivalView({
       onLogBlunder(human.category || 'Hanging Pieces');
       setFeedback({ tone: 'danger', text: human.headline });
 
-      setTimeout(() => {
-        if (!mountedRef.current) return;
-        soundEngine.playRewind();
-        setFen(prevFen);
-        setLastMove(null);
-        setStatus('playing');
-      }, 1450);
+      timersRef.current.push(
+        setTimeout(() => {
+          if (!mountedRef.current || sessionRef.current !== sid) return;
+          soundEngine.playRewind();
+          setFen(prevFen);
+          setLastMove(null);
+          setStatus('playing');
+        }, 1450)
+      );
       return;
     }
 
@@ -237,26 +284,9 @@ export function OpeningSurvivalView({
       },
     }));
 
-    if (
-      chess.moveNumber() > targetMoveNumber ||
-      (system.playerColor === 'b' && chess.moveNumber() >= targetMoveNumber)
-    ) {
-      setThinking(false);
-      setStatus('survived');
-      soundEngine.playVictory();
-      setCallout({ id: Date.now(), text: 'Opening Survived', tone: 'cyan' });
-      broadcastEngine.announceBreakthrough(`${system.name} mastered! Solid setup through move ten!`);
-      onAwardXp(100);
-      setState((prev) => {
-        const mastered = prev.openingStats?.masteredSystems || [];
-        return {
-          ...prev,
-          openingStats: {
-            ...prev.openingStats,
-            masteredSystems: mastered.includes(system.id) ? mastered : [...mastered, system.id],
-          },
-        };
-      });
+    // Black completes move 10 right on Black's 10th half-move
+    if (system.playerColor === 'b' && playerMoveNumberBeforeMove >= targetMoveNumber) {
+      markOpeningSurvived();
       return;
     }
 
@@ -268,34 +298,30 @@ export function OpeningSurvivalView({
         promotion: repUci.length > 4 ? repUci[4] : undefined,
       });
       if (repObj) {
-        setTimeout(() => {
-          if (!mountedRef.current) return;
-          setFen(chess.fen());
-          setLastMove({ from: repObj.from, to: repObj.to });
-          setEvalCp(evalRes.evalCp ?? evalCp);
-          if (repObj.captured) soundEngine.playCapture();
-          else soundEngine.playMove();
-          setThinking(false);
+        const afterReplyFen = chess.fen();
+        timersRef.current.push(
+          setTimeout(() => {
+            if (!mountedRef.current || sessionRef.current !== sid) return;
+            setFen(afterReplyFen);
+            setLastMove({ from: repObj.from, to: repObj.to });
+            setEvalCp(evalRes.evalCp ?? evalCp);
+            if (repObj.captured) soundEngine.playCapture();
+            else soundEngine.playMove();
+            setThinking(false);
 
-          if (chess.moveNumber() > targetMoveNumber) {
-            setStatus('survived');
-            soundEngine.playVictory();
-            setCallout({ id: Date.now(), text: 'Opening Survived', tone: 'cyan' });
-            onAwardXp(100);
-            setState((prev) => {
-              const mastered = prev.openingStats?.masteredSystems || [];
-              return {
-                ...prev,
-                openingStats: {
-                  ...prev.openingStats,
-                  masteredSystems: mastered.includes(system.id) ? mastered : [...mastered, system.id],
-                },
-              };
-            });
-          }
-        }, 360);
+            // White completes move 10 symmetrically after Black's 10th reply
+            if (system.playerColor === 'w' && playerMoveNumberBeforeMove >= targetMoveNumber) {
+              markOpeningSurvived();
+            }
+          }, 360)
+        );
         return;
       }
+    }
+
+    if (playerMoveNumberBeforeMove >= targetMoveNumber) {
+      markOpeningSurvived();
+      return;
     }
 
     setThinking(false);

@@ -1,5 +1,8 @@
-import { DNA_CATEGORIES } from '../data/campaignData';
-import { DAILY_QUEST_TEMPLATES } from '../data/sparringData';
+import { DNA_CATEGORIES, MISSIONS } from '../data/campaignData';
+import { BOARD_THEMES, DAILY_QUEST_TEMPLATES } from '../data/sparringData';
+
+const VALID_MISSION_IDS = new Set(MISSIONS.map((m) => m.id));
+const VALID_THEME_IDS = new Set(Object.keys(BOARD_THEMES));
 
 const STORAGE_KEY = 'checkmate_protocol_state_v1';
 
@@ -105,15 +108,32 @@ export function normalizeState(parsed, { preserveQuestDate = false } = {}) {
     xp: Math.max(0, Math.round(Number(parsed.xp) || 0)),
     streak: Math.max(0, Math.round(Number(parsed.streak) || 0)),
     bestStreak: Math.max(0, Math.round(Number(parsed.bestStreak) || 0)),
+    activeMissionId: VALID_MISSION_IDS.has(parsed.activeMissionId)
+      ? parsed.activeMissionId
+      : base.activeMissionId,
+    boardTheme: VALID_THEME_IDS.has(parsed.boardTheme)
+      ? parsed.boardTheme
+      : base.boardTheme,
     colorScheme: parsed.colorScheme === 'light' ? 'light' : 'dark',
+    muted: Boolean(parsed.muted),
+    broadcastOn: Boolean(parsed.broadcastOn),
+    xrayOn: Boolean(parsed.xrayOn),
+    coachUnlockAll: Boolean(parsed.coachUnlockAll),
     dna,
     quests,
     starsByMission,
-    sparringStats: { ...base.sparringStats, ...(parsed.sparringStats || {}) },
-    blitzStats: { ...base.blitzStats, ...(parsed.blitzStats || {}) },
+    sparringStats: {
+      gamesPlayed: Math.max(0, Math.round(Number(parsed.sparringStats?.gamesPlayed) || 0)),
+      wins: Math.max(0, Math.round(Number(parsed.sparringStats?.wins) || 0)),
+      totalMoves: Math.max(0, Math.round(Number(parsed.sparringStats?.totalMoves) || 0)),
+    },
+    blitzStats: {
+      bestScore: Math.max(0, Math.round(Number(parsed.blitzStats?.bestScore) || 0)),
+      bestTimeLeft: Math.max(0, Math.round(Number(parsed.blitzStats?.bestTimeLeft) || 0)),
+      runs: Math.max(0, Math.round(Number(parsed.blitzStats?.runs) || 0)),
+    },
     openingStats: {
-      ...base.openingStats,
-      ...(parsed.openingStats || {}),
+      survivalMoves: Math.max(0, Math.round(Number(parsed.openingStats?.survivalMoves) || 0)),
       masteredSystems: Array.isArray(parsed.openingStats?.masteredSystems)
         ? parsed.openingStats.masteredSystems
         : [],

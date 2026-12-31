@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { ChessPiece } from './ChessPiece';
 import { BOARD_THEMES } from '../data/sparringData';
@@ -50,11 +50,17 @@ export function ChessBoard({
   const boardRef = useRef(null);
   const [selectedSquare, setSelectedSquare] = useState(null);
   const [pendingPromotion, setPendingPromotion] = useState(null); // { from, to, color }
-  const [dragState, setDragState] = useState(null); // { from, piece, startX, startY, x, y, active, hoverSq }
+  const [dragState, setDragState] = useState(null); // { from, piece, startX, startY, x, y, active, hoverSq, isTouch }
   const [userArrows, setUserArrows] = useState([]); // [{ from, to }]
   const [userSquares, setUserSquares] = useState({}); // { [sq]: colorIndex }
   const [drawingArrow, setDrawingArrow] = useState(null); // { from, to }
   const rightDragFrom = useRef(null);
+
+  useEffect(() => {
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setDragState(null);
+  }, [fen]);
 
   const theme = BOARD_THEMES[themeId] || BOARD_THEMES.midnight;
 
@@ -197,6 +203,7 @@ export function ChessBoard({
         y: e.clientY,
         active: false,
         hoverSq: sq,
+        isTouch: e.pointerType === 'touch',
       });
     } else {
       setSelectedSquare(null);
@@ -495,19 +502,42 @@ export function ChessBoard({
                 )}
 
                 {/* Chess Piece */}
-                {piece && !isDraggedSource && (
-                  <div
-                    className={`relative z-20 w-[86%] h-[86%] transition-transform duration-150 ${
-                      drawMode
-                        ? 'cursor-crosshair'
-                        : canPlayColor && piece.color === activeTurn
-                          ? 'cursor-grab active:cursor-grabbing hover:scale-[1.04]'
-                          : 'cursor-default'
-                    }`}
-                  >
-                    <ChessPiece type={piece.type} color={piece.color} />
-                  </div>
-                )}
+                {piece && !isDraggedSource && (() => {
+                  let glideStyle;
+                  let isGliding = false;
+                  if (lastMove && lastMove.to === sq && lastMove.from) {
+                    const fromFile = FILES.indexOf(lastMove.from[0]);
+                    const fromRank = parseInt(lastMove.from[1], 10) - 1;
+                    const fromCol = orientation === 'w' ? fromFile : 7 - fromFile;
+                    const fromRow = orientation === 'w' ? 7 - fromRank : fromRank;
+                    const dxSquares = fromCol - c;
+                    const dySquares = fromRow - r;
+                    if (dxSquares !== 0 || dySquares !== 0) {
+                      isGliding = true;
+                      glideStyle = {
+                        '--gx': `${(dxSquares / 0.86) * 100}%`,
+                        '--gy': `${(dySquares / 0.86) * 100}%`,
+                      };
+                    }
+                  }
+                  return (
+                    <div
+                      key={isGliding ? `${fen}-${sq}` : sq}
+                      style={glideStyle}
+                      className={`relative z-20 w-[86%] h-[86%] transition-transform duration-150 ${
+                        isGliding ? 'animate-piece-glide' : ''
+                      } ${
+                        drawMode
+                          ? 'cursor-crosshair'
+                          : canPlayColor && piece.color === activeTurn
+                            ? 'cursor-grab active:cursor-grabbing hover:scale-[1.04]'
+                            : 'cursor-default'
+                      }`}
+                    >
+                      <ChessPiece type={piece.type} color={piece.color} />
+                    </div>
+                  );
+                })()}
 
                 {/* Legal Move Indicators (hidden in Mind's Eye / Sniper Fog-of-War mode) */}
                 {targetMove && !hideLegalDots && (
@@ -721,7 +751,9 @@ export function ChessBoard({
       {/* Floating Dragged Ghost Piece */}
       {dragState?.active && (
         <div
-          className="fixed pointer-events-none z-[100] w-14 h-14 sm:w-16 sm:h-16 -translate-x-1/2 -translate-y-1/2 scale-110"
+          className={`fixed pointer-events-none z-[100] w-14 h-14 sm:w-16 sm:h-16 -translate-x-1/2 scale-110 ${
+            dragState.isTouch ? '-translate-y-[95%]' : '-translate-y-1/2'
+          }`}
           style={{ left: dragState.x, top: dragState.y }}
         >
           <ChessPiece type={dragState.piece.type} color={dragState.piece.color} />

@@ -1275,7 +1275,7 @@ export const MISSIONS = [
     theme: 'Dynamic Counterattack',
     dnaCategory: 'Structure & Prophylaxis',
     playerColor: 'w',
-    fen: 'r2qk2r/ppp2pp1/2n1b3/3p3p/3P2n1/2NBPN2/PP3PPP/R1BQ1RK1 w kq - 0 1',
+    fen: 'r2qk2r/ppp2pp1/2nbb3/3p3p/3P2n1/2NBPN2/PP3PPP/R1BQ1RK1 w kq - 0 1',
     hook: 'Black flung ...h5 and ...Ng4 at your King while leaving theirs in the middle—blast open the center right now!',
     solution: [
       {

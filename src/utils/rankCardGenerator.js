@@ -12,6 +12,7 @@ export const STRATEGY_AXES = [
 
 /**
  * Live 6-Axis Strategy Radar computed directly from localStorage state.
+ * Scales smoothly from ~25 (fresh 400 Elo baseline) up toward 99 as progress builds.
  */
 export function computeStrategyAxes(state) {
   const stars = state.starsByMission || {};
@@ -20,47 +21,52 @@ export function computeStrategyAxes(state) {
   const tierStars = (tier) =>
     MISSIONS.filter((m) => m.worldId === tier).reduce((acc, m) => acc + (stars[m.id] || 0), 0);
 
-  const clamp = (v) => Math.max(25, Math.min(99, Math.round(v)));
+  const dnaDelta = (cat) => ((dna[cat]?.mastery ?? 50) - 50) * 0.65;
+  const clamp = (v) => Math.max(20, Math.min(99, Math.round(v)));
 
   const tactics = clamp(
-    ((dna['Hanging Pieces']?.mastery ?? 50) + (dna['Missed Forks & Tactics']?.mastery ?? 50)) * 0.45 +
-      (tierStars(1) + tierStars(2)) * 1.4 +
-      Math.min(18, (state.blitzStats?.bestScore || 0) / 100)
+    28 +
+      dnaDelta('Hanging Pieces') +
+      dnaDelta('Missed Forks & Tactics') +
+      (tierStars(1) + tierStars(2)) * 1.9 +
+      Math.min(20, (state.blitzStats?.bestScore || 0) / 90)
   );
 
   const openings = clamp(
-    38 +
-      (state.openingStats?.masteredSystems?.length || 0) * 12 +
-      Math.min(18, (state.openingStats?.survivalMoves || 0) * 1.5) +
-      ((stars['t1-m2'] || 0) + (stars['t2-m5'] || 0)) * 3.5
+    24 +
+      (state.openingStats?.masteredSystems?.length || 0) * 14 +
+      Math.min(20, (state.openingStats?.survivalMoves || 0) * 1.8) +
+      ((stars['t1-m2'] || 0) + (stars['t2-m5'] || 0)) * 4.5
   );
 
   const strategy = clamp(
-    ((dna['Passive Pieces & Outposts']?.mastery ?? 50) +
-      (dna['Structure & Prophylaxis']?.mastery ?? 50)) *
-      0.45 +
-      (tierStars(3) + tierStars(4)) * 1.3 +
-      (state.masterPlanStats?.completed?.length || 0) * 8
+    26 +
+      dnaDelta('Passive Pieces & Outposts') +
+      dnaDelta('Structure & Prophylaxis') +
+      (tierStars(3) + tierStars(4)) * 1.7 +
+      (state.masterPlanStats?.completed?.length || 0) * 9
   );
 
   const endgames = clamp(
-    (dna['Endgame Technique']?.mastery ?? 50) * 0.72 +
-      tierStars(4) * 1.8 +
-      tierStars(5) * 1.2 +
-      (state.sparringStats?.wins || 0) * 4
+    24 +
+      dnaDelta('Endgame Technique') * 1.1 +
+      tierStars(4) * 2.1 +
+      tierStars(5) * 1.6 +
+      (state.sparringStats?.wins || 0) * 5
   );
 
   const kingSafety = clamp(
-    (dna['Ignored King Safety']?.mastery ?? 50) * 0.75 +
+    26 +
+      dnaDelta('Ignored King Safety') * 1.1 +
       ((stars['t1-m3'] || 0) + (stars['t1-m6'] || 0) + (stars['t2-m6'] || 0) + (stars['t3-m6'] || 0)) *
-        3.2
+        4.2
   );
 
   const calculation = clamp(
-    35 +
-      Math.min(25, (state.bestStreak || 0) * 4.5) +
-      Math.min(20, (state.blitzStats?.bestScore || 0) / 80) +
-      ((state.masterPlanStats?.bestAvgScore || 0) * 0.2)
+    25 +
+      Math.min(28, (state.bestStreak || 0) * 4.8) +
+      Math.min(22, (state.blitzStats?.bestScore || 0) / 75) +
+      (state.masterPlanStats?.bestAvgScore || 0) * 0.24
   );
 
   return [
@@ -75,7 +81,7 @@ export function computeStrategyAxes(state) {
 
 export function estimateProtocolElo(state) {
   const totalStars = Object.values(state.starsByMission || {}).reduce((a, b) => a + b, 0);
-  const base = 420 + Math.round(state.xp * 0.38) + totalStars * 14;
+  const base = 420 + Math.round((state.xp || 0) * 0.38) + totalStars * 14;
   const bonus =
     (state.openingStats?.masteredSystems?.length || 0) * 35 +
     (state.masterPlanStats?.completed?.length || 0) * 45 +
@@ -84,7 +90,7 @@ export function estimateProtocolElo(state) {
 }
 
 /**
- * Draws a sleek 1200x630 cyber-tactical PNG Rank Card onto a canvas.
+ * Draws a sleek 1200x630 Apple-inspired Rank Card PNG onto a canvas.
  */
 export function renderRankCardToCanvas(canvas, state) {
   if (!canvas) return;
@@ -94,32 +100,20 @@ export function renderRankCardToCanvas(canvas, state) {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  // Obsidian gradient background
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#050810');
-  bg.addColorStop(0.55, '#0b1220');
-  bg.addColorStop(1, '#09101d');
-  ctx.fillStyle = bg;
+  const fontSans = '-apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif';
+  const fontMono = 'ui-monospace, "SF Mono", Menlo, Monaco, monospace';
+
+  // Refined Obsidian Slate Matte Backdrop
+  ctx.fillStyle = '#0A0A0C';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle tactical glow orbs
-  const glow1 = ctx.createRadialGradient(210, 110, 20, 210, 110, 420);
-  glow1.addColorStop(0, 'rgba(34, 211, 238, 0.22)');
-  glow1.addColorStop(1, 'rgba(34, 211, 238, 0)');
-  ctx.fillStyle = glow1;
-  ctx.fillRect(0, 0, W, H);
-
-  const glow2 = ctx.createRadialGradient(960, 480, 20, 960, 480, 380);
-  glow2.addColorStop(0, 'rgba(99, 102, 241, 0.2)');
-  glow2.addColorStop(1, 'rgba(99, 102, 241, 0)');
-  ctx.fillStyle = glow2;
-  ctx.fillRect(0, 0, W, H);
-
-  // Outer card frame
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.38)';
-  ctx.lineWidth = 3;
+  // Crisp elevated matte card panel (concentric 28px padding -> 28px radius)
+  ctx.fillStyle = '#151518';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(24, 24, W - 48, H - 48, 28);
+  ctx.roundRect(28, 28, W - 56, H - 56, 28);
+  ctx.fill();
   ctx.stroke();
 
   const { current: rank } = getRankForXp(state.xp || 0);
@@ -129,40 +123,40 @@ export function renderRankCardToCanvas(canvas, state) {
   const totalStars = Object.values(state.starsByMission || {}).reduce((a, b) => a + b, 0);
 
   // Header branding
-  ctx.fillStyle = '#22d3ee';
-  ctx.font = '700 18px "JetBrains Mono", monospace';
-  ctx.fillText('CHECKMATE PROTOCOL // PLAYER DOSSIER', 68, 86);
+  ctx.fillStyle = '#0A84FF';
+  ctx.font = `600 16px ${fontMono}`;
+  ctx.fillText('CHECKMATE PROTOCOL · PLAYER DOSSIER', 68, 86);
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 54px "Space Grotesk", system-ui, sans-serif';
-  ctx.fillText(rank.name.toUpperCase(), 68, 152);
+  ctx.fillStyle = '#F5F5F7';
+  ctx.font = `700 50px ${fontSans}`;
+  ctx.fillText(rank.name, 68, 148);
 
-  // Elo Tier Pill
-  ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.6)';
-  ctx.lineWidth = 2;
+  // Elo Tier Pill (Apple Blue)
+  ctx.fillStyle = 'rgba(10, 132, 255, 0.16)';
+  ctx.strokeStyle = 'rgba(10, 132, 255, 0.45)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(68, 178, 210, 50, 14);
+  ctx.roundRect(68, 174, 210, 48, 24);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#67e8f9';
-  ctx.font = '700 26px "JetBrains Mono", monospace';
-  ctx.fillText(`${elo} ELO TIER`, 88, 212);
+  ctx.fillStyle = '#4DA3FF';
+  ctx.font = `600 22px ${fontMono}`;
+  ctx.fillText(`${elo} ELO TIER`, 92, 206);
 
-  // Strongest Skill Pill
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+  // Peak Skill Pill (Apple Green)
+  ctx.fillStyle = 'rgba(48, 209, 88, 0.14)';
+  ctx.strokeStyle = 'rgba(48, 209, 88, 0.42)';
   ctx.beginPath();
-  ctx.roundRect(294, 178, 320, 50, 14);
+  ctx.roundRect(294, 174, 330, 48, 24);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#6ee7b7';
-  ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(`PEAK: ${strongest.axis.toUpperCase()} (${strongest.score}%)`, 314, 210);
+  ctx.fillStyle = '#30D158';
+  ctx.font = `600 19px ${fontMono}`;
+  ctx.fillText(`PEAK: ${strongest.axis.toUpperCase()} (${strongest.score}%)`, 320, 205);
 
-  // Stat Tiles
+  // Matte Stat Tiles
   const stats = [
     { label: 'TOTAL XP', value: `${state.xp || 0}` },
     { label: 'BEST STREAK', value: `${state.bestStreak || 0}x` },
@@ -173,35 +167,35 @@ export function renderRankCardToCanvas(canvas, state) {
   stats.forEach((st, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    const x = 68 + col * 282;
-    const y = 266 + row * 124;
+    const x = 68 + col * 280;
+    const y = 262 + row * 124;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.fillStyle = '#1C1C20';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(x, y, 260, 104, 18);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#A1A1AA';
+    ctx.font = `600 13px ${fontMono}`;
     ctx.fillText(st.label, x + 22, y + 36);
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 36px "JetBrains Mono", monospace';
-    ctx.fillText(st.value, x + 22, y + 82);
+    ctx.fillStyle = '#F5F5F7';
+    ctx.font = `700 34px ${fontMono}`;
+    ctx.fillText(st.value, x + 22, y + 80);
   });
 
   // Footer caption
-  ctx.fillStyle = '#64748b';
-  ctx.font = '500 16px "Inter", system-ui, sans-serif';
-  ctx.fillText('Master Chess Strategy · 5-Tier Campaign · Stockfish 19 Powered', 68, 566);
+  ctx.fillStyle = '#98989F';
+  ctx.font = `500 15px ${fontSans}`;
+  ctx.fillText('5-Tier Campaign · Stockfish 19 · Offline-Ready PWA', 68, 560);
 
   // Right Side: 6-Axis Strategy Radar Chart
-  const cx = 920;
+  const cx = 918;
   const cy = 320;
-  const maxR = 165;
+  const maxR = 162;
   const n = axes.length;
 
   [0.25, 0.5, 0.75, 1].forEach((ring) => {
@@ -214,12 +208,11 @@ export function renderRankCardToCanvas(canvas, state) {
       else ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
   });
 
-  // Axis Spokes + Labels
   axes.forEach((item, i) => {
     const a = (Math.PI * 2 * i) / n - Math.PI / 2;
     const ex = cx + Math.cos(a) * maxR;
@@ -227,13 +220,13 @@ export function renderRankCardToCanvas(canvas, state) {
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(ex, ey);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.stroke();
 
     const lx = cx + Math.cos(a) * (maxR + 42);
     const ly = cy + Math.sin(a) * (maxR + 30);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 15px "Inter", sans-serif';
+    ctx.fillStyle = '#A1A1AA';
+    ctx.font = `600 14px ${fontSans}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`${item.axis} ${item.score}`, lx, ly);
@@ -241,7 +234,6 @@ export function renderRankCardToCanvas(canvas, state) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 
-  // Radar Data Polygon
   ctx.beginPath();
   axes.forEach((item, i) => {
     const a = (Math.PI * 2 * i) / n - Math.PI / 2;
@@ -252,10 +244,10 @@ export function renderRankCardToCanvas(canvas, state) {
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = 'rgba(34, 211, 238, 0.24)';
+  ctx.fillStyle = 'rgba(48, 209, 88, 0.2)';
   ctx.fill();
-  ctx.strokeStyle = '#22d3ee';
-  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = '#30D158';
+  ctx.lineWidth = 3;
   ctx.stroke();
 
   axes.forEach((item, i) => {
@@ -265,9 +257,9 @@ export function renderRankCardToCanvas(canvas, state) {
     const py = cy + Math.sin(a) * maxR * ratio;
     ctx.beginPath();
     ctx.arc(px, py, 6, 0, Math.PI * 2);
-    ctx.fillStyle = '#22d3ee';
+    ctx.fillStyle = '#30D158';
     ctx.fill();
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = '#151518';
     ctx.lineWidth = 2;
     ctx.stroke();
   });

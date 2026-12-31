@@ -31,9 +31,15 @@ export const SAMPLE_AUTOPSY_PGNS = [
 /**
  * Scans a pasted PGN or FEN using Stockfish 19 (or offline JS minimax fallback),
  * finds the top 3 biggest evaluation swings, and generates interactive
- * "Rewrite History" boss mini-levels.
+ * "Rewrite History" boss mini-levels. Supports optional AbortSignal cancellation.
  */
-export async function analyzeGameForAutopsy(rawInput, onProgress) {
+export async function analyzeGameForAutopsy(rawInput, onProgress, { signal } = {}) {
+  const checkAborted = () => {
+    if (signal?.aborted) {
+      throw new DOMException('Autopsy scan aborted', 'AbortError');
+    }
+  };
+
   const trimmed = (rawInput || '').trim();
   if (!trimmed) {
     throw new Error('Paste a PGN game or a FEN position to run an autopsy.');
@@ -50,6 +56,8 @@ export async function analyzeGameForAutopsy(rawInput, onProgress) {
       skillLevel: 20,
       multiPv: 2,
     });
+    checkAborted();
+
     const bestUci = analysis.bestMove;
     const bestMoveObj = chess
       .moves({ verbose: true })
@@ -105,24 +113,35 @@ export async function analyzeGameForAutopsy(rawInput, onProgress) {
   }
 
   const headers = pgnGame.getHeaders ? pgnGame.getHeaders() : {};
-  const replay = new Chess(headers.FEN || undefined);
-  const totalPlies = Math.min(verboseMoves.length, 60); // cap at 60 plies for snappy scanning
+  let initialFen;
+  if (headers.FEN) {
+    const hdrCheck = validateFen(headers.FEN);
+    if (!hdrCheck.ok) {
+      throw new Error(`Invalid FEN header in PGN: ${hdrCheck.error || 'malformed position'}`);
+    }
+    initialFen = headers.FEN;
+  }
+
+  const replay = new Chess(initialFen);
+  const totalPlies = Math.min(verboseMoves.length, 60);
   const depth = totalPlies > 30 ? 6 : 8;
   const movetime = totalPlies > 30 ? 75 : 110;
+  const minCandidatePly = initialFen || totalPlies <= 6 ? 0 : 2;
 
   const evals = [];
-  // Initial position eval
   const initRes = await stockfishBridge.analyze(replay.fen(), {
     depth,
     movetime,
     skillLevel: 20,
     multiPv: 1,
   });
+  checkAborted();
   evals.push(initRes);
 
   const candidates = [];
 
   for (let i = 0; i < totalPlies; i++) {
+    checkAborted();
     onProgress?.(i + 1, totalPlies);
     const mv = verboseMoves[i];
     const fenBefore = replay.fen();
@@ -136,18 +155,18 @@ export async function analyzeGameForAutopsy(rawInput, onProgress) {
       skillLevel: 20,
       multiPv: 1,
     });
+    checkAborted();
     evals.push(afterAnalysis);
 
     const cpBefore = beforeAnalysis?.evalCp ?? 0;
     const cpAfter = afterAnalysis?.evalCp ?? 0;
     const turnColor = mv.color;
-    // Drop from the mover's perspective
     const swingCp = turnColor === 'w' ? cpBefore - cpAfter : cpAfter - cpBefore;
 
     const playedUci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
     const bestUci = beforeAnalysis?.bestMove;
 
-    if (bestUci && bestUci !== playedUci && i >= 2) {
+    if (bestUci && bestUci !== playedUci && i >= minCandidatePly) {
       const beforeChess = new Chess(fenBefore);
       const bestObj = beforeChess
         .moves({ verbose: true })

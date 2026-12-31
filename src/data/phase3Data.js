@@ -84,8 +84,8 @@ export const OPENING_SYSTEMS = [
     },
     amateurTraps: [
       {
-        san: 'Bc5',
-        reason: 'Amateur blunder! ...Bc5 drops straight into Nxc6 bxc6 or Be3, costing huge tempo and structure.',
+        san: 'Bg4',
+        reason: 'Greedy early pin! White answers Be3 or f3 and gains huge central tempo kicking your Bishop back.',
       },
       {
         san: 'Qb6',

@@ -23,8 +23,8 @@ function contrastRatio(rgbA, rgbB) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
-  test('fast <2s playable load, legal moves, Hint/X-Ray, Autopsy, Contrast, Backup & Offline PWA', async ({
+test.describe('CHECKMATE PROTOCOL — Full Release Smoke Suite', () => {
+  test('fast <2s load, Campaign, Openings, Master Plan, Sparring, Radar/Rank Card, Blitz 3m, Autopsy, Contrast, Backup & Offline PWA', async ({
     page,
     context,
   }, testInfo) => {
@@ -41,13 +41,10 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
     await page.goto('./', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-square="f3"]')).toBeVisible();
     await expect(page.locator('[data-square="e5"]')).toBeVisible();
-    const loadMs = Date.now() - t0;
-    expect(loadMs).toBeLessThan(2000);
-
-    // Verify 64 chessboard squares exist
+    expect(Date.now() - t0).toBeLessThan(2000);
     await expect(page.locator('[data-square]')).toHaveCount(64);
 
-    // 2. Hint & X-Ray toggles (button click + keyboard shortcuts h / x / r)
+    // 2. Hint & X-Ray toggles + keyboard shortcuts (h / x / r)
     await page.getByRole('button', { name: 'Hint' }).click();
     await expect(page.getByText(/Nudge\s*·/i)).toBeVisible();
     await page.keyboard.press('h');
@@ -59,58 +56,98 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
     await page.keyboard.press('r');
     await expect(page.getByText(/Nudge\s*·/i)).toHaveCount(0);
 
-    // 3. Legal move execution on Mission 1 (Nxe5: f3 -> e5)
+    // 3. Legal move execution + spring glide animation on Mission 1 (Nxe5)
     await page.locator('[data-square="f3"]').click();
     await page.locator('[data-square="e5"]').click();
+    await expect(page.locator('[data-square="e5"] .animate-piece-glide')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Next Mission:/i })).toBeVisible();
-
-    // Advance cleanly to Mission 2
     await page.getByRole('button', { name: /Next Mission:/i }).click();
     await expect(page.getByRole('heading', { name: /The Opening Compass/i })).toBeVisible();
 
-    // 4. PGN Autopsy parsing & Boss encounters
+    // 4. Opening Survival Lab (trap punishment + solid plan)
+    await page.getByRole('button', { name: 'Openings' }).click();
+    await expect(page.getByRole('heading', { name: /Italian Game/i })).toBeVisible();
+    await page.locator('[data-square="f3"]').click();
+    await page.locator('[data-square="g5"]').click();
+    await expect(page.getByText(/Premature attack/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Italian Game/i })).toBeVisible();
+    // Wait briefly for rewind before playing c3
+    await page.locator('[data-square="c2"]').click();
+    await expect(page.locator('[data-square="c3"]')).toBeVisible();
+    await page.waitForTimeout(1600);
+    await page.locator('[data-square="c2"]').click();
+    await page.locator('[data-square="c3"]').click();
+    await expect(page.getByText(/✓ c3/)).toBeVisible();
+
+    // 5. Master Plan Mode (Morphy 1858 Nxb5 + Reasoning + Comparison Arrows)
+    await page.getByRole('button', { name: 'Master Plan' }).click();
+    await page.locator('[data-square="c3"]').click();
+    await page.locator('[data-square="b5"]').click();
+    await expect(page.getByText(/Strategic Reasoning Check/i)).toBeVisible();
+    await page.getByRole('button', { name: /Rip open the b\/d-files/i }).click();
+    await expect(page.getByText(/STRATEGIC REASONING SCORE: 100\/100/i)).toBeVisible();
+
+    // 6. Sparring Mode (Live move, Engine reply, Rivals & Move Log Inspector)
+    await page.getByRole('button', { name: 'Sparring' }).click();
+    await page.locator('[data-square="e2"]').click();
+    await page.locator('[data-square="e4"]').click();
+    await expect(page.getByRole('button', { name: /Rivals & Log/i })).toBeVisible();
+    await page.getByRole('button', { name: /Rivals & Log/i }).click();
+    await expect(page.getByText(/1\. e4/)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // 7. Radar & PNG Rank Card Generation
+    await page.getByRole('button', { name: 'Radar' }).click();
+    await expect(page.getByText(/Strategy & DNA Lab/i)).toBeVisible();
+    await page.getByRole('button', { name: /Generate Rank Card/i }).click();
+    const canvasDataLen = await page.evaluate(() => {
+      const c = document.querySelector('canvas');
+      return c ? c.toDataURL('image/png').length : 0;
+    });
+    expect(canvasDataLen).toBeGreaterThan(5000);
+    await page.getByRole('button', { name: 'Close Rank Card modal' }).click();
+
+    // 8. Blitz 3m Mode (Start Gauntlet & Solve Wave 1)
+    await page.getByRole('button', { name: 'Blitz 3m' }).click();
+    await page.getByRole('button', { name: /Start 3-Minute Gauntlet/i }).click();
+    await expect(page.getByText(/Wave 1\/5/i)).toBeVisible();
+
+    // 9. PGN Autopsy parsing & Boss encounters
     await page.getByRole('button', { name: 'Autopsy' }).click();
     await page.getByRole('button', { name: /Scan Game & Extract Top 3 Blunders/i }).click();
     await expect(page.getByText(/Detected Boss Encounters \(3\)/i)).toBeVisible();
     await page.getByRole('button', { name: 'Close PGN Autopsy' }).click();
 
-    // 5. Light & Dark Mode WCAG 4.5:1 Contrast Check
-    const darkPalette = await page.evaluate(() => {
-      const card = document.querySelector('.matte-card');
-      const heading = card?.querySelector('h2');
-      const body = card?.querySelector('p');
-      return {
-        theme: document.documentElement.dataset.theme,
-        bg: getComputedStyle(card).backgroundColor,
-        hColor: getComputedStyle(heading).color,
-        bColor: getComputedStyle(body).color,
-      };
-    });
+    // 10. Light & Dark Mode WCAG >= 4.5:1 Contrast Check
+    await page.getByRole('button', { name: 'Campaign' }).click();
+    const checkContrast = () =>
+      page.evaluate(() => {
+        const card = document.querySelector('.matte-card');
+        const heading = card?.querySelector('h2');
+        const body = card?.querySelector('p');
+        return {
+          theme: document.documentElement.dataset.theme,
+          bg: getComputedStyle(card).backgroundColor,
+          hColor: getComputedStyle(heading).color,
+          bColor: getComputedStyle(body).color,
+        };
+      });
+
+    const darkPalette = await checkContrast();
     expect(darkPalette.theme).toBe('dark');
     expect(contrastRatio(darkPalette.hColor, darkPalette.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(darkPalette.bColor, darkPalette.bg)).toBeGreaterThanOrEqual(4.5);
 
     await page.getByRole('button', { name: /Switch to Light Mode/i }).click();
-    const lightPalette = await page.evaluate(() => {
-      const card = document.querySelector('.matte-card');
-      const heading = card?.querySelector('h2');
-      const body = card?.querySelector('p');
-      return {
-        theme: document.documentElement.dataset.theme,
-        bg: getComputedStyle(card).backgroundColor,
-        hColor: getComputedStyle(heading).color,
-        bColor: getComputedStyle(body).color,
-      };
-    });
+    const lightPalette = await checkContrast();
     expect(lightPalette.theme).toBe('light');
     expect(contrastRatio(lightPalette.hColor, lightPalette.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(lightPalette.bColor, lightPalette.bg)).toBeGreaterThanOrEqual(4.5);
-
-    // Switch back cleanly to Dark Mode
     await page.getByRole('button', { name: /Switch to Dark Mode/i }).click();
 
-    // 6. Export / Import Progress JSON inside Settings Sheet
+    // 11. Settings Sheet Export / Import Progress JSON Backup
     await page.getByRole('button', { name: 'Settings and Backup' }).click();
+    await expect(page.getByText(/Keyboard Shortcuts/i)).toBeVisible();
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Export JSON/i }).click(),
@@ -121,7 +158,6 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
     expect(exported.app).toBe('checkmate-protocol');
     expect(exported.state.xp).toBeGreaterThan(0);
 
-    // Mutate backup copy and re-import to verify cross-device restore
     exported.state.xp = 1337;
     const modifiedPath = testInfo.outputPath('backup-restore.json');
     fs.writeFileSync(modifiedPath, JSON.stringify(exported), 'utf8');
@@ -129,7 +165,7 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
     await expect(page.getByText(/Backup restored: 1337 XP/i)).toBeVisible();
     await page.getByRole('button', { name: /Close Settings & Data Safety/i }).click();
 
-    // 7. PWA Manifest, Cache-First Service Worker, and Offline Execution
+    // 12. PWA Manifest, Cache-First Service Worker, and Offline Execution
     const manifestRes = await page.evaluate(async () => {
       const r = await fetch('./manifest.json');
       return { ok: r.ok, json: await r.json() };
@@ -143,7 +179,7 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
       const keys = await caches.keys();
       const cache = keys.length ? await caches.open(keys[0]) : null;
       const cachedRequests = cache ? (await cache.keys()).map((r) => r.url) : [];
-      return { swControlled: Boolean(navigator.serviceWorker.controller), keys, cachedRequests };
+      return { keys, cachedRequests };
     });
     expect(cacheCheck.keys.length).toBeGreaterThan(0);
     expect(cacheCheck.cachedRequests.some((u) => u.includes('stockfish-19-lite-single.wasm'))).toBe(true);
@@ -158,31 +194,36 @@ test.describe('CHECKMATE PROTOCOL — Release Smoke Suite', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('mobile 390x844 ergonomics: 0px horizontal overflow & 44x44px tap targets', async ({ page }) => {
+  test('mobile 390x844 ergonomics across all modes: 0px horizontal overflow & 44x44px tap targets', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('./', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('[data-square]')).toHaveCount(64);
 
-    const audit = await page.evaluate(() => {
-      const overflowPx = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
-      const smallButtons = [];
-      for (const btn of document.querySelectorAll('button')) {
-        const rect = btn.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        if (rect.width < 43.5 || rect.height < 43.5) {
-          smallButtons.push({
-            label: btn.getAttribute('aria-label') || btn.textContent?.trim() || 'button',
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
-          });
+    const modeButtons = ['Campaign', 'Openings', 'Master Plan', 'Sparring', 'Radar', 'Blitz 3m'];
+    for (const label of modeButtons) {
+      await page.getByRole('button', { name: label, exact: true }).click();
+      await page.waitForTimeout(60);
+
+      const audit = await page.evaluate(() => {
+        const overflowPx = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        const smallButtons = [];
+        for (const btn of document.querySelectorAll('button')) {
+          const rect = btn.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          if (rect.width < 43.5 || rect.height < 43.5) {
+            smallButtons.push({
+              label: btn.getAttribute('aria-label') || btn.textContent?.trim() || 'button',
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            });
+          }
         }
-      }
-      const board = document.querySelector('[data-square="a1"]')?.closest('.aspect-square')?.getBoundingClientRect();
-      return { overflowPx, smallButtons, boardRight: board?.right || 0 };
-    });
+        return { overflowPx, smallButtons };
+      });
 
-    expect(audit.overflowPx).toBe(0);
-    expect(audit.smallButtons).toEqual([]);
-    expect(audit.boardRight).toBeLessThanOrEqual(390);
+      expect(audit.overflowPx, `${label} horizontal overflow`).toBe(0);
+      expect(audit.smallButtons, `${label} buttons < 44px`).toEqual([]);
+    }
   });
 });

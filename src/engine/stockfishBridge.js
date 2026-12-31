@@ -14,6 +14,7 @@ class StockfishBridge {
     this.mode = 'initializing'; // 'stockfish-19' | 'js-fallback' | 'initializing'
     this._queue = Promise.resolve();
     this._listeners = new Set();
+    this._needsDrain = false;
   }
 
   onStatusChange(cb) {
@@ -63,22 +64,30 @@ class StockfishBridge {
       this.worker = worker;
 
       const booted = await new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(false), 7500);
+        const timer = setTimeout(() => {
+          cleanup();
+          resolve(false);
+        }, 7500);
         const onMsg = (ev) => {
           const line = typeof ev.data === 'string' ? ev.data : '';
           if (line.includes('uciok')) {
             worker.postMessage('isready');
           } else if (line.includes('readyok')) {
-            clearTimeout(timer);
-            worker.removeEventListener('message', onMsg);
+            cleanup();
             resolve(true);
           }
         };
-        worker.addEventListener('message', onMsg);
-        worker.addEventListener('error', () => {
-          clearTimeout(timer);
+        const onBootError = () => {
+          cleanup();
           resolve(false);
-        });
+        };
+        const cleanup = () => {
+          clearTimeout(timer);
+          worker.removeEventListener('message', onMsg);
+          worker.removeEventListener('error', onBootError);
+        };
+        worker.addEventListener('message', onMsg);
+        worker.addEventListener('error', onBootError);
         worker.postMessage('uci');
       });
 
@@ -89,6 +98,15 @@ class StockfishBridge {
         this._fallback('WASM worker handshake timed out');
         return false;
       }
+
+      // Guard post-boot worker crashes so future queries fail over cleanly
+      worker.addEventListener('error', () => {
+        try {
+          worker.terminate();
+        } catch {}
+        this.worker = null;
+        this._fallback('Worker runtime error');
+      });
 
       this.ready = true;
       this.initializing = false;
@@ -110,16 +128,91 @@ class StockfishBridge {
   }
 
   /**
-   * Serializes engine queries so concurrent UI requests never interleave UCI output.
+   * Serializes engine queries and guarantees stale timed-out UCI output
+   * is drained via isready/readyok before the next query attaches listeners.
    */
   analyze(fen, options = {}) {
     this._queue = this._queue.then(() => this._runAnalyze(fen, options)).catch(() => fallbackAnalyze(fen, options));
     return this._queue;
   }
 
+  async _drainStopBarrier() {
+    if (!this._needsDrain || !this.worker) return;
+    this._needsDrain = false;
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.worker?.removeEventListener('message', onReady);
+        resolve();
+      }, 600);
+      const onReady = (ev) => {
+        const line = typeof ev.data === 'string' ? ev.data : '';
+        if (line === 'readyok' || line.includes('readyok')) {
+          clearTimeout(timer);
+          this.worker?.removeEventListener('message', onReady);
+          resolve();
+        }
+      };
+      this.worker.addEventListener('message', onReady);
+      try {
+        this.worker.postMessage('isready');
+      } catch {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  }
+
+  _pickPersonalityCandidate(candidates, sideToMove, personality, legalMoves) {
+    if (!personality || personality === 'gm' || candidates.length < 2) {
+      return candidates[0]?.uci || null;
+    }
+
+    const sign = sideToMove === 'w' ? 1 : -1;
+    const topScore = candidates[0].cp ?? 0;
+    const bandCp = personality === 'reckless' || personality === 'trickster' ? 95 : 70;
+
+    let bestCandidate = candidates[0];
+    let bestPref = -Infinity;
+
+    for (const c of candidates) {
+      if (Math.abs((c.cp ?? 0) - topScore) > bandCp) continue;
+      if (c.mate && Math.abs(c.mate) <= 3 && c !== candidates[0]) continue;
+
+      const mv = legalMoves.find((m) => `${m.from}${m.to}${m.promotion || ''}` === c.uci);
+      if (!mv) continue;
+
+      let pref = (c.cp ?? 0) * sign;
+      if (personality === 'reckless') {
+        if (mv.piece === 'p' && ['f', 'g', 'h'].includes(mv.from[0])) pref += 55;
+        if (mv.san.includes('+')) pref += 45;
+      } else if (personality === 'wall') {
+        if (mv.piece === 'p' && ['a', 'c', 'e', 'h'].includes(mv.from[0])) pref += 35;
+        if (!mv.captured && !mv.san.includes('+')) pref += 20;
+      } else if (personality === 'trickster') {
+        if (mv.piece === 'q' || mv.piece === 'n') pref += 35;
+        if (mv.san.includes('+')) pref += 40;
+      } else if (personality === 'grinder') {
+        if (mv.captured === 'q') pref += 110;
+        if (mv.piece === 'r') pref += 25;
+      }
+
+      if (pref > bestPref) {
+        bestPref = pref;
+        bestCandidate = c;
+      }
+    }
+
+    return bestCandidate?.uci || candidates[0]?.uci || null;
+  }
+
   async _runAnalyze(fen, { depth = 10, movetime = 450, skillLevel = 20, multiPv = 3, personality = null } = {}) {
     const ok = await this.init();
     if (!ok || !this.worker) {
+      return fallbackAnalyze(fen, { depth: Math.min(3, Math.max(1, Math.round(depth / 4))), multiPv, personality });
+    }
+
+    await this._drainStopBarrier();
+    if (!this.worker) {
       return fallbackAnalyze(fen, { depth: Math.min(3, Math.max(1, Math.round(depth / 4))), multiPv, personality });
     }
 
@@ -138,10 +231,11 @@ class StockfishBridge {
       const finish = (timedOut = false) => {
         if (done) return;
         done = true;
-        this.worker.removeEventListener('message', onMsg);
+        this.worker?.removeEventListener('message', onMsg);
         if (timedOut) {
+          this._needsDrain = true;
           try {
-            this.worker.postMessage('stop');
+            this.worker?.postMessage('stop');
           } catch {}
         }
 
@@ -150,7 +244,9 @@ class StockfishBridge {
           .map(([, info]) => info)
           .filter((c) => c.uci);
 
-        if (!bestMove && candidates.length) {
+        if (personality && candidates.length > 1) {
+          bestMove = this._pickPersonalityCandidate(candidates, sideToMove, personality, legalMoves) || bestMove;
+        } else if (!bestMove && candidates.length) {
           bestMove = candidates[0].uci;
         }
 
@@ -181,7 +277,6 @@ class StockfishBridge {
           const mateMatch = line.match(/\bscore mate (-?\d+)/);
           const pvMatch = line.match(/\bpv (.+)$/);
 
-          // UCI scores are side-to-move perspective; normalize to White perspective
           const sign = sideToMove === 'w' ? 1 : -1;
           let cp = cpMatch ? parseInt(cpMatch[1], 10) * sign : null;
           const mate = mateMatch ? parseInt(mateMatch[1], 10) * sign : null;

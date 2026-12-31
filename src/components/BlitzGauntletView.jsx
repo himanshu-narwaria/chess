@@ -59,10 +59,28 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
 
   const mission = deck[roundIdx] || deck[0];
   const timerRef = useRef(null);
+  const timersRef = useRef([]);
+  const finishedRef = useRef(false);
+  const sessionRef = useRef(0);
+
+  const clearActionTimers = () => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearInterval(timerRef.current);
+      clearActionTimers();
+    };
+  }, []);
 
   const finishRun = useCallback(
     (finalScore, finalTimeLeft) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
       clearInterval(timerRef.current);
+      clearActionTimers();
       setPhase('finished');
       const prevBest = state.blitzStats?.bestScore || 0;
       const beatBest = finalScore > prevBest;
@@ -112,6 +130,10 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
   }, [secondsLeft, phase, score, finishRun]);
 
   const startGauntlet = useCallback((newSeedOffset = seedOffset) => {
+    clearInterval(timerRef.current);
+    clearActionTimers();
+    sessionRef.current += 1;
+    finishedRef.current = false;
     const nextDeck = pickDailyBlitzDeck(newSeedOffset);
     setSeedOffset(newSeedOffset);
     setPhase('running');
@@ -157,6 +179,8 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
       playedUci === expectedUci ||
       moveObj.san.replace(/[+#]/g, '') === expected.move.replace(/[+#]/g, '');
 
+    const sid = sessionRef.current;
+
     if (ok) {
       const nextFen = chess.fen();
       setFen(nextFen);
@@ -168,15 +192,18 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
       else soundEngine.playMove();
 
       if (expected.reply) {
-        setTimeout(() => {
-          const rChess = new Chess(nextFen);
-          const rep = rChess.move(expected.reply);
-          if (rep) {
-            setFen(rChess.fen());
-            setLastMove({ from: rep.from, to: rep.to });
-          }
-          setStepIdx((s) => s + 1);
-        }, 300);
+        timersRef.current.push(
+          setTimeout(() => {
+            if (sessionRef.current !== sid || finishedRef.current) return;
+            const rChess = new Chess(nextFen);
+            const rep = rChess.move(expected.reply);
+            if (rep) {
+              setFen(rChess.fen());
+              setLastMove({ from: rep.from, to: rep.to });
+            }
+            setStepIdx((s) => s + 1);
+          }, 300)
+        );
         return;
       }
 
@@ -196,16 +223,23 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
         const timeBonus = secondsLeft * 4;
         const totalFinal = nextScore + timeBonus;
         setScore(totalFinal);
-        setTimeout(() => finishRun(totalFinal, secondsLeft), 450);
+        timersRef.current.push(
+          setTimeout(() => {
+            if (sessionRef.current === sid) finishRun(totalFinal, secondsLeft);
+          }, 450)
+        );
       } else {
-        setTimeout(() => {
-          const nextRound = roundIdx + 1;
-          setRoundIdx(nextRound);
-          setStepIdx(0);
-          setFen(deck[nextRound].fen);
-          setLastMove(null);
-          setStatusNote(null);
-        }, 480);
+        timersRef.current.push(
+          setTimeout(() => {
+            if (sessionRef.current !== sid || finishedRef.current) return;
+            const nextRound = roundIdx + 1;
+            setRoundIdx(nextRound);
+            setStepIdx(0);
+            setFen(deck[nextRound].fen);
+            setLastMove(null);
+            setStatusNote(null);
+          }, 480)
+        );
       }
       return;
     }
@@ -218,14 +252,17 @@ export function BlitzGauntletView({ state, setState, boardTheme, onAwardXp }) {
     soundEngine.playDefeat();
     broadcastEngine.announceBlunder('Five-second penalty—keep calculating!');
     setShakeType('heavy');
-    setTimeout(() => setShakeType(null), 320);
+    timersRef.current.push(setTimeout(() => sessionRef.current === sid && setShakeType(null), 320));
     setCallout({ id: Date.now(), text: '-5s Penalty', tone: 'danger' });
     setStatusNote({ tone: 'danger', text: `${moveObj.san} blundered 5 seconds — try again.` });
 
-    setTimeout(() => {
-      soundEngine.playRewind();
-      setFen(prevFen);
-    }, 650);
+    timersRef.current.push(
+      setTimeout(() => {
+        if (sessionRef.current !== sid || finishedRef.current) return;
+        soundEngine.playRewind();
+        setFen(prevFen);
+      }, 650)
+    );
   };
 
   const timerPct = Math.round((secondsLeft / BLITZ_DURATION_SEC) * 100);

@@ -64,6 +64,7 @@ export function CampaignView({
 
   const startTimeRef = useRef(Date.now());
   const timersRef = useRef([]);
+  const sessionRef = useRef(0);
 
   const clearTimers = () => {
     for (const t of timersRef.current) clearTimeout(t);
@@ -73,6 +74,7 @@ export function CampaignView({
   // Reset board whenever active mission changes
   useEffect(() => {
     clearTimers();
+    sessionRef.current += 1;
     setFen(activeMission.fen);
     setStepIndex(0);
     setLastMove(null);
@@ -225,11 +227,14 @@ export function CampaignView({
     }
     if (!moveObj) return;
 
+    const sid = sessionRef.current;
     const playedUci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
     const expectedUci = `${expected.from}${expected.to}${expected.promotion || ''}`;
-    const isCorrect =
+    const matchesPrimary =
       moveObj.san.replace(/[+#]/g, '') === expected.move.replace(/[+#]/g, '') ||
       playedUci === expectedUci;
+    const isAltMate = chess.isCheckmate();
+    const isCorrect = matchesPrimary || isAltMate;
 
     if (isCorrect) {
       const nextFen = chess.fen();
@@ -239,11 +244,17 @@ export function CampaignView({
       setLockedArrow(null);
       setSniperLocked(false);
 
-      if (chess.isCheckmate()) {
+      if (isAltMate) {
         soundEngine.playCheck();
         triggerShake('heavy');
         broadcastEngine.announceBreakthrough('Checkmate delivered! Absolute precision!');
-      } else if (chess.isCheck()) {
+        triggerCallout('Checkmate!', 'cyan');
+        setFeedback({ tone: 'good', text: `${moveObj.san} delivers forced checkmate!` });
+        finishMission(mistakesInMission, usedReveal);
+        return;
+      }
+
+      if (chess.isCheck()) {
         soundEngine.playCheck();
         triggerShake('light');
         broadcastEngine.announceCheck();
@@ -262,6 +273,7 @@ export function CampaignView({
 
       if (expected.reply) {
         const t1 = setTimeout(() => {
+          if (sessionRef.current !== sid) return;
           const replyChess = new Chess(nextFen);
           const rep = replyChess.move(expected.reply);
           if (rep) {
@@ -280,21 +292,12 @@ export function CampaignView({
       return;
     }
 
-    // Wrong move -> Calm rewind with human explanation
+    // Wrong or alternative move -> inspect engine evaluation before penalizing streak/DNA
     const fenBefore = fen;
     const fenAfter = chess.fen();
     setFen(fenAfter);
     setLastMove({ from: moveObj.from, to: moveObj.to });
-    setMistakesInMission((m) => m + 1);
     setStatus('rewinding');
-
-    soundEngine.playDefeat();
-    triggerShake('heavy');
-    triggerCallout('Rewinding Move', 'danger');
-
-    setState((prev) => ({ ...prev, streak: 0 }));
-    setMistakeTags((prev) => [...prev, activeMission.dnaCategory]);
-    onLogBlunder(activeMission.dnaCategory);
 
     let refArrow = null;
     let evalBefore = 0;
@@ -304,6 +307,7 @@ export function CampaignView({
         stockfishBridge.analyze(fenBefore, { depth: 6, movetime: 180, multiPv: 1 }),
         stockfishBridge.analyze(fenAfter, { depth: 6, movetime: 180, multiPv: 1 }),
       ]);
+      if (sessionRef.current !== sid) return;
       evalBefore = aBefore.evalCp ?? 0;
       evalAfter = aAfter.evalCp ?? -260;
       if (aAfter.bestMove && aAfter.bestMove.length >= 4) {
@@ -314,8 +318,40 @@ export function CampaignView({
         };
       }
     } catch {
-      // fallback already handled
+      if (sessionRef.current !== sid) return;
     }
+
+    const mult = activeMission.playerColor === 'w' ? 1 : -1;
+    const pBefore = evalBefore * mult;
+    const pAfter = evalAfter * mult;
+    const keepsStrongWin = pBefore >= 300 && pAfter >= 300 && pBefore - pAfter <= 45;
+
+    if (keepsStrongWin) {
+      soundEngine.playHint();
+      triggerCallout('Strong Alternative', 'amber');
+      setFeedback({
+        tone: 'good',
+        text: `${moveObj.san} also keeps a winning edge (streak protected!). Try finding the thematic ${expected.move}.`,
+      });
+      const tAlt = setTimeout(() => {
+        if (sessionRef.current !== sid) return;
+        soundEngine.playRewind();
+        setFen(fenBefore);
+        setLastMove(null);
+        setStatus('playing');
+      }, 1250);
+      timersRef.current.push(tAlt);
+      return;
+    }
+
+    setMistakesInMission((m) => m + 1);
+    soundEngine.playDefeat();
+    triggerShake('heavy');
+    triggerCallout('Rewinding Move', 'danger');
+
+    setState((prev) => ({ ...prev, streak: 0 }));
+    setMistakeTags((prev) => [...prev, activeMission.dnaCategory]);
+    onLogBlunder(activeMission.dnaCategory);
 
     const human = translateMoveFeedback({
       fenBefore,
@@ -335,6 +371,7 @@ export function CampaignView({
     setFeedback({ tone: 'danger', text: errText });
 
     const tRewind = setTimeout(() => {
+      if (sessionRef.current !== sid) return;
       soundEngine.playRewind();
       setFen(fenBefore);
       setLastMove(null);
@@ -356,6 +393,7 @@ export function CampaignView({
 
   const handleResetMission = useCallback(() => {
     clearTimers();
+    sessionRef.current += 1;
     soundEngine.playRewind();
     setFen(activeMission.fen);
     setStepIndex(0);

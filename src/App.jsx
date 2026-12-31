@@ -28,6 +28,8 @@ import {
   applyServiceWorkerUpdate,
   initPersistentStorage,
   registerServiceWorker,
+  subscribeInstallPrompt,
+  triggerInstallPrompt,
 } from './utils/pwa';
 import { CampaignView } from './components/CampaignView';
 import { OpeningSurvivalView } from './components/OpeningSurvivalView';
@@ -65,6 +67,13 @@ export default function App() {
   const [swRegistration, setSwRegistration] = useState(null);
   const [offlineReady, setOfflineReady] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [canInstall, setCanInstall] = useState(false);
+
+  const openModal = useCallback((target) => {
+    setQuestsOpen(target === 'quests');
+    setAutopsyOpen(target === 'autopsy');
+    setSettingsOpen(target === 'settings');
+  }, []);
 
   const colorScheme = state.colorScheme === 'light' ? 'light' : 'dark';
 
@@ -97,6 +106,7 @@ export default function App() {
       },
     });
 
+    const cleanupInstall = subscribeInstallPrompt(setCanInstall);
     const onOnline = () => {
       setIsOnline(true);
       setOfflineNoticeDismissed(false);
@@ -110,6 +120,7 @@ export default function App() {
 
     return () => {
       cleanupSw();
+      cleanupInstall();
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
@@ -277,7 +288,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-1 order-2 xl:order-3">
             <button
               type="button"
-              onClick={() => setAutopsyOpen(true)}
+              onClick={() => openModal('autopsy')}
               className="min-h-[44px] min-w-[44px] px-3 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 spring-transition transition-colors cursor-pointer"
               title="Open PGN Autopsy Sheet"
               aria-label="Autopsy"
@@ -288,7 +299,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setQuestsOpen(true)}
+              onClick={() => openModal('quests')}
               className="relative min-h-[44px] min-w-[44px] px-3 rounded-full matte-inset hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 spring-transition transition-colors cursor-pointer"
               title="Rank Ladder & Daily Quests"
               aria-label="Quests"
@@ -368,7 +379,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => openModal(settingsOpen ? null : 'settings')}
               className={`min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer spring-transition transition-colors ${
                 settingsOpen
                   ? 'bg-[var(--accent)] text-white'
@@ -523,6 +534,11 @@ export default function App() {
         offlineReady={offlineReady}
         updateAvailable={updateAvailable}
         swRegistration={swRegistration}
+        canInstall={canInstall}
+        onInstallApp={async () => {
+          const outcome = await triggerInstallPrompt();
+          if (outcome === 'accepted') setCanInstall(false);
+        }}
         onUpdateFound={(reg) => {
           setSwRegistration(reg);
           setUpdateAvailable(true);
